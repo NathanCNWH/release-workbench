@@ -216,6 +216,7 @@ async function submitRepository(remote, version, choice) {
       target_branch: choice.targetBranch,
       title: version.title || version.name,
       assignee_id: choice.assigneeId,
+      remove_source_branch: true,
     });
     if (!userId.safeParse(created?.iid).success)
       throw new AppError("创建请求已返回，MR 编号待确认。", 502);
