@@ -235,6 +235,9 @@ export default function App() {
   const projectReleases = visibleReleases.filter(
     (item) => item.projectId === projectId,
   );
+  const unarchivedProjectReleases = projectReleases.filter(
+    (item) => item.status !== "已归档",
+  );
   const registeredVersionBranch =
     dialog === "version"
       ? releases.find(
@@ -1135,14 +1138,12 @@ export default function App() {
 
   function renderVersions() {
     if (versionOpen && release?.id === releaseId) return renderReleaseDetail();
-    const matchesVersionFilter = (status: string, filter: string) =>
-      filter === "全部" ? status !== "已归档" : status === filter;
-    const filtered = projectReleases
-      .filter(
-        (item) =>
-          matchesVersionFilter(item.status, versionFilter) &&
-          (!query || (item.name + item.title).includes(query)),
-      )
+    const releasesForTab = (filter: string) =>
+      filter === "全部"
+        ? unarchivedProjectReleases
+        : projectReleases.filter((item) => item.status === filter);
+    const filtered = releasesForTab(versionFilter)
+      .filter((item) => !query || (item.name + item.title).includes(query))
       .sort((a, b) => releaseCreatedAt(b) - releaseCreatedAt(a));
     const selected = filtered
       .filter((item) => checkedVersionIds.has(item.id))
@@ -1179,13 +1180,7 @@ export default function App() {
                   onClick={() => setVersionFilter(label)}
                 >
                   {label}
-                  <span>
-                    {
-                      projectReleases.filter(
-                        (item) => matchesVersionFilter(item.status, label),
-                      ).length
-                    }
-                  </span>
+                  <span>{releasesForTab(label).length}</span>
                 </button>
               ))}
             </div>
@@ -2209,7 +2204,9 @@ export default function App() {
               <item.icon size={18} />
               <span>{item.title}</span>
               {item.id === "versions" && (
-                <span className="nav-counter">{projectReleases.length}</span>
+                <span className="nav-counter">
+                  {unarchivedProjectReleases.length}
+                </span>
               )}
               {item.id === "ai" && <span className="nav-small">资料</span>}
             </button>
