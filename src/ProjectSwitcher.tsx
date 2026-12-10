@@ -58,7 +58,7 @@ export default function ProjectSwitcher({
         type="button"
         className="project-switcher-trigger"
         ref={trigger}
-        aria-label={`切换当前项目，当前：${project.name}`}
+        aria-label={project.id ? `切换当前项目，当前：${project.name}` : "选择项目"}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={id}

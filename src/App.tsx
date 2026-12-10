@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowDownToLine,
   ArrowLeft,
@@ -72,6 +72,7 @@ import GitLabSettings from "./GitLabSettings";
 import PublishDialog, { DeploymentDetail } from "./LivePublishDialog";
 import BackupsPage from "./BackupsPage";
 import AIConnectionInfo from "./AIConnectionInfo";
+import AIProjectExport from "./AIProjectExport";
 import ProjectSwitcher from "./ProjectSwitcher";
 import ProjectNotes from "./ProjectNotes";
 import VersionBranchField from "./VersionBranchField";
@@ -92,15 +93,19 @@ type Dialog =
   | "help"
   | "integration"
   | null;
-const navigation = [
+const projectNavigation = [
   { id: "overview", title: "项目概览", icon: LayoutDashboard },
-  { id: "projects", title: "全部项目", icon: FolderGit2 },
   { id: "environments", title: "环境连接", icon: Server },
   { id: "services", title: "服务管理", icon: Code2 },
   { id: "notes", title: "项目笔记", icon: FileText },
   { id: "versions", title: "版本管理", icon: Layers3 },
   { id: "deployments", title: "部署记录", icon: History },
   { id: "backups", title: "备份管理", icon: HardDrive },
+] as const;
+const globalNavigation = [
+  { id: "jenkins", title: "Jenkins 设置", icon: Settings2 },
+  { id: "gitlab", title: "GitLab 设置", icon: GitPullRequest },
+  { id: "projects", title: "全部项目", icon: FolderGit2 },
   { id: "ai", title: "外部 AI 接入", icon: Braces },
 ] as const;
 const releaseTabs = [
@@ -179,8 +184,8 @@ export default function App() {
   const deployments = workbench.state.deployments;
   const [deployVersionIds, setDeployVersionIds] = useState<string[]>([]);
   const [gitLabRelease, setGitLabRelease] = useState<Release | null>(null);
-  const [page, setPage] = useState<Page>("overview");
-  const [projectId, setProjectId] = useState(projects[0]?.id || "");
+  const [page, setPage] = useState<Page>("projects");
+  const [projectId, setProjectId] = useState("");
   const [releaseId, setReleaseId] = useState("");
   const [environmentId, setEnvironmentId] = useState("");
   const [versionOpen, setVersionOpen] = useState(false);
@@ -208,10 +213,6 @@ export default function App() {
   );
   const [toast, setToast] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [aiFormat, setAiFormat] = useState("Markdown");
-  const [includeSql, setIncludeSql] = useState(true);
-  const [includeConfigs, setIncludeConfigs] = useState(true);
-  const [includeEnvironment, setIncludeEnvironment] = useState(true);
   const [recordFilter, setRecordFilter] = useState("全部");
   const [versionName, setVersionName] = useState("");
   const [versionFeature, setVersionFeature] = useState("");
@@ -220,16 +221,15 @@ export default function App() {
     setVersionServiceIds([]);
   }, [dialog, projectId]);
 
-  const project = projects.find((item) => item.id === projectId) ||
-    projects[0] || {
-      id: "",
-      name: "请选择项目",
-      key: "",
-      description: "",
-      color: "green",
-      updated: "",
-      services: [],
-    };
+  const project = projects.find((item) => item.id === projectId) ?? {
+    id: "",
+    name: "请选择项目",
+    key: "",
+    description: "",
+    color: "green",
+    updated: "",
+    services: [],
+  };
   const projectServices = project.services;
   const visibleReleases = releases.filter((item) => !item.hidden);
   const projectReleases = visibleReleases.filter(
@@ -431,67 +431,6 @@ export default function App() {
       notify(failureMessage);
     }
   }
-
-  const context = useMemo(() => {
-    const data = {
-      notice:
-        "本机项目资料，不导出连接密码、私钥或 Token。SQL 和配置文本保留原样。",
-      project: {
-        name: project.name,
-        key: project.key,
-        services: project.services,
-      },
-      release: release
-        ? {
-            name: release.name,
-            title: release.title,
-            status: release.status,
-            services: involvedServices(release),
-          }
-        : null,
-      allowedActions: [
-        "项目、服务、环境、版本及 SQL/配置资料的增删改查",
-        "选择环境、服务及支持的分支，触发已绑定 Jenkins Job",
-      ],
-      manualActions: ["SQL 由人工执行", "配置文件由人工更新"],
-      ...(includeSql ? { sqlScripts: release?.scripts || [] } : {}),
-      ...(includeConfigs ? { configurations: release?.configs || [] } : {}),
-      ...(includeEnvironment
-        ? {
-            environment: environment
-              ? {
-                  name: environment.name,
-                  servers: environment.servers.map((s) => ({
-                    id: s.id,
-                    name: s.name,
-                    host: s.host,
-                  })),
-                  deployPath: environment.deployPath,
-                  database: environment.database,
-                  jobs: environment.bindings,
-                  credentials: "只引用本地凭据，不导出秘密",
-                }
-              : null,
-          }
-        : {}),
-    };
-    if (aiFormat === "JSON") return JSON.stringify(data, null, 2);
-    return `# ${project.name} · ${release?.name || "项目资料"}\n\n> 本机项目资料；不包含已保存的连接凭据。\n\n## 可调用范围\n\n选择环境和服务，仅触发 Jenkins Job；支持分支参数的任务可指定分支。不执行 SQL，不更新配置，不进行 SSH 部署。\n\n## 项目服务\n\n${project.services.map((s) => `- ${s.name}（${s.kind}）：${s.repository}，默认分支 ${s.defaultBranch}`).join("\n")}\n\n## 版本资料\n\n${release?.title || "暂无版本"}\n${
-      release
-        ? involvedServices(release)
-            .map((s) => `- ${s.name}（${s.kind}）：${s.repository}`)
-            .join("\n") || "尚未登记涉及服务"
-        : ""
-    }\n${includeEnvironment && environment ? `\n## 目标环境与任务\n\n${environment.name} · ${environment.servers.map((s) => s.host).join("、")}\n共用路径：${environment.deployPath}\n数据库：${environment.database}\n${environment.bindings.map((b) => `- ${project.services.find((s) => s.id === b.serviceId)?.name || b.serviceId}：${b.job || "未绑定"}；主机 ${(b.serverIds || []).map((id) => environment.servers.find((host) => host.id === id)?.host || id).join("、") || "未关联"}；${b.supportsBranch ? `分支参数 ${b.branchParameter}，可选 ${b.branches.join(" / ")}` : "使用 Job 自身配置"}；固定参数 ${b.parameters || "无"}`).join("\n")}\n` : ""}${includeSql ? `\n## SQL（人工执行）\n${release?.scripts.map((s) => `\n### ${s.name}\n\n${s.sql}\n`).join("\n") || "暂无脚本"}` : ""}${includeConfigs ? `\n## 配置文件（人工更新）\n${release?.configs.map((c) => `\n### ${c.name} · ${c.path}\n\n${c.content}\n`).join("\n") || "暂无配置文件"}` : ""}`;
-  }, [
-    release,
-    project,
-    environment,
-    aiFormat,
-    includeSql,
-    includeConfigs,
-    includeEnvironment,
-  ]);
 
   function renderReleaseTable(items: Release[], compact = false) {
     const allChecked = items.every((item) => checkedVersionIds.has(item.id));
@@ -1051,7 +990,6 @@ export default function App() {
       <>
         <div className="page-heading">
           <div>
-            <div className="eyebrow">YOUR WORKSPACE</div>
             <h1>
               全部项目<span className="heading-count">{projects.length}</span>
             </h1>
@@ -1942,162 +1880,22 @@ export default function App() {
       <>
         <div className="page-heading">
           <div>
-            <div className="eyebrow">CONTEXT FOR YOUR AI TOOLS</div>
             <h1>外部 AI 接入</h1>
-            <p>把项目、版本和变更信息交给你正在使用的 AI 工具。</p>
+            <p>将本机工作台连接到支持 MCP 的 AI 客户端。</p>
           </div>
           <Button onClick={() => setDialog("integration")}>
             <Braces size={16} />
             Skill 与 MCP 的区别
           </Button>
         </div>
-        <div className="ai-principle">
-          <span>
-            <Braces size={25} />
-          </span>
-          <div>
-            <strong>工具管理项目信息，AI 留在你习惯的客户端里</strong>
-            <p>
-              没有内置模型。外部 AI
-              可以读取项目资料，并通过统一接口调用一键发布。
-            </p>
-          </div>
-          <Badge tone="green">读取 + 发布</Badge>
-        </div>
-        <div className="ai-layout">
-          <aside className="panel context-settings">
-            <h3>选择资料范围</h3>
-            <Field label="项目">
-              <input value={project.name} readOnly />
-            </Field>
-            <Field label="版本">
-              <select
-                value={release?.id || ""}
-                onChange={(event) => setReleaseId(event.target.value)}
-              >
-                {projectReleases.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name} · {item.title}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="目标环境">
-              <select
-                value={environment?.id || ""}
-                onChange={(event) => setEnvironmentId(event.target.value)}
-              >
-                {projectEnvironments.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <div className="info-divider" />
-            <span className="field-label">包含内容</span>
-            <label className="checkbox">
-              <input type="checkbox" checked disabled />
-              <span>项目服务与版本变化</span>
-              <LockKeyhole size={12} />
-            </label>
-            <label className="checkbox">
-              <input
-                type="checkbox"
-                checked={includeSql}
-                onChange={(event) => setIncludeSql(event.target.checked)}
-              />
-              <span>本版本 SQL 脚本</span>
-            </label>
-            <label className="checkbox">
-              <input
-                type="checkbox"
-                checked={includeConfigs}
-                onChange={(event) => setIncludeConfigs(event.target.checked)}
-              />
-              <span>配置文件与目标路径</span>
-            </label>
-            <label className="checkbox">
-              <input
-                type="checkbox"
-                checked={includeEnvironment}
-                onChange={(event) =>
-                  setIncludeEnvironment(event.target.checked)
-                }
-              />
-              <span>环境与部署信息</span>
-            </label>
-            <div className="secret-exclusion">
-              <ShieldCheck size={16} />
-              <span>账号密码、私钥、Token 不进入资料。</span>
-            </div>
-            <Button
-              variant="primary"
-              className="full-width"
-              onClick={() => copy(context)}
-            >
-              <Copy size={15} />
-              复制资料
-            </Button>
-            <Button
-              className="full-width"
-              onClick={() => {
-                downloadText(
-                  `${project.key}-${release?.name || "project"}-context.${aiFormat === "JSON" ? "json" : "md"}`,
-                  context,
-                );
-                notify("已导出当前选择的项目资料。");
-              }}
-            >
-              <ArrowDownToLine size={15} />
-              导出资料文件
-            </Button>
-          </aside>
-          <section className="panel context-preview">
-            <div className="code-toolbar">
-              <span>
-                <FileText size={16} />
-                <strong>资料预览</strong>
-                <span className="subtle-tag">资料</span>
-              </span>
-              <div className="segmented">
-                {["Markdown", "JSON"].map((item) => (
-                  <button
-                    key={item}
-                    className={aiFormat === item ? "active" : ""}
-                    onClick={() => setAiFormat(item)}
-                  >
-                    {item}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <pre aria-label="外部 AI 资料预览">{context}</pre>
-            <div className="code-footer">
-              <span>本机资料 · 不调用模型</span>
-              <span>{context.length.toLocaleString()} 字符</span>
-            </div>
-          </section>
-        </div>
         <AIConnectionInfo />
-        <div className="integration-cards">
-          <button className="panel" onClick={() => setDialog("integration")}>
-            <FileText size={22} />
-            <div>
-              <h3>Skill：告诉 AI 怎么使用</h3>
-              <p>操作说明与使用约定，交给外部 AI 客户端阅读。</p>
-            </div>
-            <ArrowUpRight size={17} />
-          </button>
-          <button className="panel" onClick={() => setDialog("integration")}>
-            <Braces size={22} />
-            <div>
-              <h3>MCP：让 AI 按接口获取信息</h3>
-              <p>外部客户端通过标准协议查询资料、调用发布，无需内置模型。</p>
-            </div>
-            <ArrowUpRight size={17} />
-          </button>
-        </div>
+        <AIProjectExport
+          projects={projects}
+          releases={visibleReleases}
+          environments={environments}
+          copy={copy}
+          notify={notify}
+        />
       </>
     );
   }
@@ -2143,12 +1941,11 @@ export default function App() {
     ),
     ai: renderAi,
   };
-  const pageTitle =
-    page === "jenkins"
-      ? "Jenkins 设置"
-      : page === "gitlab"
-        ? "GitLab 设置"
-        : navigation.find((item) => item.id === page)?.title;
+  const pageTitle = projectNavigation.find((item) => item.id === page)?.title ??
+    globalNavigation.find((item) => item.id === page)?.title;
+  const workspacePage = page === "projects" || page === "ai" || page === "jenkins";
+  const projectRequired = !workspacePage && page !== "backups";
+  const breadcrumbParent = page === "jenkins" ? "全局设置" : !workspacePage && project.id ? project.name : "";
   const matchingProjects = search
     ? projects.filter((item) =>
         (item.name + item.key).toLowerCase().includes(search.toLowerCase()),
@@ -2175,7 +1972,7 @@ export default function App() {
           href="#"
           onClick={(event) => {
             event.preventDefault();
-            navigate("overview");
+            navigate("projects");
           }}
         >
           <span className="brand-mark">
@@ -2191,44 +1988,44 @@ export default function App() {
         <ProjectSwitcher
           projects={projects}
           project={project}
-          onSelect={selectProject}
+          onSelect={(id) => {
+            if (selectProject(id) && (page === "projects" || !project.id))
+              navigate("overview");
+          }}
         />
         <div className="nav-caption">工作台</div>
         <nav className="sidebar-nav" aria-label="主导航">
-          {navigation.map((item) => (
+          {projectNavigation.map((item) => (
             <button
               className={page === item.id ? "active" : ""}
+              aria-current={page === item.id ? "page" : undefined}
               key={item.id}
               onClick={() => navigate(item.id)}
             >
               <item.icon size={18} />
               <span>{item.title}</span>
-              {item.id === "versions" && (
+              {item.id === "versions" && project.id && (
                 <span className="nav-counter">
                   {unarchivedProjectReleases.length}
                 </span>
               )}
-              {item.id === "ai" && <span className="nav-small">资料</span>}
             </button>
           ))}
         </nav>
         <div className="nav-caption">全局设置</div>
         <nav className="sidebar-nav" aria-label="全局设置">
-          <button
-            className={page === "jenkins" ? "active" : ""}
-            onClick={() => navigate("jenkins")}
-          >
-            <Settings2 size={18} />
-            <span>Jenkins 设置</span>
-            <span className="nav-small">共享</span>
-          </button>
-          <button
-            className={page === "gitlab" ? "active" : ""}
-            onClick={() => navigate("gitlab")}
-          >
-            <GitPullRequest size={18} />
-            <span>GitLab 设置</span>
-          </button>
+          {globalNavigation.map((item) => (
+            <button
+              className={page === item.id ? "active" : ""}
+              aria-current={page === item.id ? "page" : undefined}
+              key={item.id}
+              onClick={() => navigate(item.id)}
+            >
+              <item.icon size={18} />
+              <span>{item.title}</span>
+              {item.id === "jenkins" && <span className="nav-small">共享</span>}
+            </button>
+          ))}
         </nav>
         <div className="sidebar-bottom">
           <button onClick={() => setDialog("help")}>
@@ -2257,20 +2054,14 @@ export default function App() {
               <Menu size={20} />
             </button>
             <span>工作空间</span>
-            <ChevronRight size={13} />
-            <span>
-              {page === "projects"
-                ? "全部项目"
-                : page === "jenkins"
-                  ? "全局设置"
-                  : project.name}
-            </span>
-            {page !== "projects" && (
+            {breadcrumbParent && (
               <>
                 <ChevronRight size={13} />
-                <strong>{pageTitle}</strong>
+                <span>{breadcrumbParent}</span>
               </>
             )}
+            <ChevronRight size={13} />
+            <strong>{pageTitle}</strong>
           </div>
           <div className="topbar-right">
             <div className="global-search">
@@ -2341,23 +2132,25 @@ export default function App() {
             <Button onClick={workbench.clearError}>关闭提示</Button>
           </div>
         )}
-        <main className="main-content" key={`${page}-${projectId}`}>
-          {!projects.length &&
-          !["jenkins", "projects", "backups"].includes(page) ? (
+        <main className="main-content" key={workspacePage ? page : `${page}-${projectId}`}>
+          {projectRequired && !project.id ? (
             <section className="panel welcome-panel">
               <FolderGit2 size={40} />
-              <h1>开始管理第一个项目</h1>
+              <h1>{projects.length ? "请选择项目" : "开始管理第一个项目"}</h1>
               <p>
-                先登记项目和服务，再添加环境。版本期间维护资料，发布时选择服务。
+                {projects.length
+                  ? "进入一个项目后，即可使用此页的功能。"
+                  : "先登记项目和服务，再添加环境。版本期间维护资料，发布时选择服务。"}
               </p>
               <Button
                 variant="primary"
                 onClick={() => {
+                  if (projects.length) return navigate("projects");
                   setProjectServiceDrafts([]);
                   setDialog("project");
                 }}
               >
-                新建项目
+                {projects.length ? "查看全部项目" : "新建项目"}
               </Button>
             </section>
           ) : (

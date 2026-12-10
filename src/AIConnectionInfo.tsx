@@ -1,11 +1,16 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import { Button, Note, downloadText } from "./ui";
+
+type ConnectionInfo = {
+  mcp: { command: string; args: string[]; env: Record<string, string> };
+};
+
 export default function AIConnectionInfo() {
-  const [info, setInfo] = useState<any>(null),
+  const [info, setInfo] = useState<ConnectionInfo | null>(null),
     [error, setError] = useState("");
   useEffect(() => {
-    void api("/info")
+    void api<ConnectionInfo>("/info")
       .then(setInfo)
       .catch((e) => setError(e.message));
   }, []);
@@ -15,51 +20,31 @@ export default function AIConnectionInfo() {
   return (
     <section className="panel mcp-settings">
       <h2>连接外部 AI 工具</h2>
-      <p>本地应用保持运行，在支持 MCP 的客户端添加以下 stdio 服务。</p>
-      {error && <div className="error-message">{error}</div>}
-      {configuration && (
-        <>
-          <pre>{configuration}</pre>
-          <div className="actions">
-            <Button
-              onClick={() =>
-                downloadText(
-                  "release-workbench-mcp.json",
-                  configuration,
-                  "application/json",
-                )
-              }
-            >
-              下载 MCP 配置示例
-            </Button>
-            <a
-              className="button button-secondary"
-              href="/api/skill/download"
-              download="SKILL.md"
-            >
-              下载 Skill 说明
-            </a>
-          </div>
-        </>
-      )}
+      <p>在支持 MCP 的客户端添加下方配置，并在连接时保持本机工作台运行。</p>
+      {error && <div className="error-message" role="alert">{error}</div>}
+      {!info && !error && <p role="status">正在加载 MCP 配置…</p>}
+      {configuration && <pre aria-label="工作台 MCP 配置">{configuration}</pre>}
+      <div className="actions">
+        {configuration && (
+          <Button onClick={() => downloadText("release-workbench-mcp.json", configuration, "application/json")}>
+            下载 MCP 配置示例
+          </Button>
+        )}
+        <a className="button button-secondary" href="/api/skill/download" download="SKILL.md">
+          下载 Skill 说明
+        </a>
+      </div>
       <Note>
         提供项目、服务、环境、版本及
         SQL/配置资料的增删改查，以及版本合并、发布预览、Jenkins
-        触发和日志查询。SQL 与配置可编辑为资料，执行与更新仍由人工处理。启动 MCP
-        前先启动本地应用。
+        触发和日志查询。SQL 与配置可编辑为资料，执行与更新仍由人工处理。
       </Note>
-      <h3>让外部 AI 管理资料</h3>
-      <p>在「编辑主机」开启 tmux 登录并保存环境配置后，可让 Agent 打开终端、调用工作台完成 SSH 认证，并通过同一会话上传文件。</p>
+      <h3>使用工作台能力</h3>
       <p>
-        例如：“创建项目并登记服务”“为测试环境的 API
-        服务关联两台主机”“新建版本并保存 SQL
-        变更”“合并这两个版本的发布资料，先给我看冲突”。
+        在 AI 客户端按任务指定项目、环境或版本。主机已保存账号密码时可用普通 SSH 登录，已开启 tmux 的主机可共用终端并上传文件。
       </p>
       <p className="muted small">
-        records_list / record_get 查询后携带 revision 调用
-        record_create、record_update 或
-        record_delete。已有引用资料不能删除，就绪版本可归档。version_merge
-        先处理冲突，再生成发布预览。
+        工具参数和使用顺序见 Skill 说明。
       </p>
     </section>
   );
