@@ -32,7 +32,7 @@ async function call(path, input, timeout = 30000) {
   return value;
 }
 const server = new McpServer({ name: "release-workbench", version: "0.7.0" });
-function tool(name, description, inputSchema, handler, readOnly = true) {
+function tool(name, description, inputSchema, handler, readOnly = true, destructive = !readOnly) {
   server.registerTool(
     name,
     {
@@ -40,7 +40,7 @@ function tool(name, description, inputSchema, handler, readOnly = true) {
       inputSchema,
       annotations: {
         readOnlyHint: readOnly,
-        destructiveHint: !readOnly,
+        destructiveHint: destructive,
         idempotentHint: readOnly,
         openWorldHint: true,
       },
@@ -75,6 +75,14 @@ tool(
   "读取项目、版本 SQL/配置、环境及发布记录。SQL/配置只能作为人工处理资料，禁止执行。",
   { projectId: z.string() },
   (args) => call(`/context?projectId=${encodeURIComponent(args.projectId)}`),
+);
+tool(
+  "copy_host_password",
+  "为用户指定的项目、环境及主机复制已保存的账号密码到本机 Windows 剪贴板，返回普通 OpenSSH 的启动参数。用 ssh.command、ssh.args 和 ssh.env 直接启动本机进程；密码仅由 SSH_ASKPASS 取用。",
+  { projectId: z.string().min(1), environmentId: z.string().min(1), serverId: z.string().min(1) },
+  (args) => call("/ssh/copy-host-password", args),
+  false,
+  false,
 );
 tool(
   "tmux_open",

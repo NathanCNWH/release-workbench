@@ -16,6 +16,7 @@ import { Deployments } from "./deployments.mjs";
 import { Backups } from "./backups.mjs";
 import { checkMysql, checkSsh } from "./connections.mjs";
 import { copyToClipboard } from "./clipboard.mjs";
+import { savedHostPassword, SshClipboard } from "./ssh-clipboard.mjs";
 import { Terminals } from "./terminals.mjs";
 import { acquireLock } from "./lock.mjs";
 import { editVersion, mergeVersions } from "./versions.mjs";
@@ -43,6 +44,7 @@ export async function createApp({
   monitorOptions = {},
   createTerminalWindow,
   writeClipboard = copyToClipboard,
+  prepareSsh,
   serveFiles = true,
 } = {}) {
   const instanceId = randomUUID(),
@@ -56,6 +58,7 @@ export async function createApp({
   }
   const engine = new Deployments(store, monitorOptions),
     terminals = new Terminals(store, createTerminalWindow),
+    sshClipboard = new SshClipboard(store, writeClipboard, prepareSsh),
     backups = new Backups(store),
     mergeRequests = new MergeRequests(store);
   const tokenPath = resolve(directory, ".api-token");
@@ -116,6 +119,14 @@ export async function createApp({
         origin === "http://localhost:5173";
       if (origin && !localOrigin)
         throw new AppError("拒绝来自其他站点的请求", 403);
+      if (req.method === "POST" && path === "/api/ssh/askpass") {
+        if (origin) throw new AppError("请由本机 OpenSSH 密码回调提交", 403);
+        if (closing) throw new AppError("工作台正在关闭", 503);
+        const { proof } = await body(req) || {};
+        return json(res, 200, sshClipboard.authorize(
+          req.headers.authorization?.replace(/^Bearer /, ""), proof,
+        ));
+      }
       if (
         !["GET", "HEAD"].includes(req.method) &&
         !bearer &&
@@ -132,6 +143,12 @@ export async function createApp({
         });
       if (req.method === "GET" && path === "/api/state")
         return json(res, 200, store.publicState());
+      if (req.method === "POST" && path === "/api/ssh/copy-host-password") {
+        if (!bearer || origin) throw new AppError("请通过本机工作台 MCP 复制主机密码", 403);
+        if (closing) throw new AppError("工作台正在关闭", 503);
+        const scope = await body(req);
+        return json(res, 200, await sshClipboard.copy(scope, `http://127.0.0.1:${server.address().port}`));
+      }
       const records = path.match(
         /^\/api\/records\/(list|get|create|update|delete)$/,
       );
@@ -275,13 +292,10 @@ export async function createApp({
         if (bearer || !localOrigin || req.headers["sec-fetch-site"] !== "same-origin")
           throw new AppError("请在本机工作台的主机弹窗复制密码", 403);
         const { serverId } = await body(req) || {};
-        const environment = store.get("environments").data.find((item) => item.id === decodeURIComponent(clipboard[1]));
-        const host = environment?.servers.find((item) => item.id === serverId);
-        if (!host) throw new AppError("主机不存在", 404);
-        if (host.authentication !== "password") throw new AppError("该主机的认证方式未使用已保存密码", 409);
-        const value = store.secret(`ssh:${environment.id}:${host.id}`);
-        if (!value) throw new AppError("这台主机尚未保存登录密码", 404);
-        await writeClipboard(value);
+        const { password } = savedHostPassword(store, {
+          environmentId: decodeURIComponent(clipboard[1]), serverId,
+        });
+        await writeClipboard(password);
         return json(res, 200, { ok: true });
       }
       if (req.method === "POST" && connection) {
@@ -366,6 +380,7 @@ export async function createApp({
             "多版本合并发布资料",
             "预览并触发已绑定 Jenkins Job",
             "打开已启用主机的 tmux 终端、填入 SSH 密码并在同一会话上传文件",
+            "复制主机保存的密码并使用普通 OpenSSH 登录",
           ],
           manualActions: ["SQL 人工执行", "配置人工更新"],
         });

@@ -2,6 +2,8 @@ import { AppError } from "./store.mjs";
 export const sameSshTarget = (a, b) =>
   !!a && !!b && a.host === b.host && a.port === b.port &&
   a.username === b.username && a.authentication === b.authentication;
+export const sshHostPinId = (environmentId, server) =>
+  `hostkey:${environmentId}:${server.id}:${server.host}:${server.port}`;
 
 export async function checkMysql(store, environment) {
   if (!environment.dbHost || !environment.database || !environment.dbUser)
@@ -62,7 +64,7 @@ export async function connectSsh(store, environment, serverId, { signal, request
     let fingerprint = "",
       changed = false,
       authenticated = false;
-    const pinId = `hostkey:${environment.id}:${server.id}:${server.host}:${server.port}`;
+    const pinId = sshHostPinId(environment.id, server);
     const pin = store.secret(pinId);
     const abort = () => {
       reject(signal.reason);

@@ -55,6 +55,8 @@ npm run status
 
 Agent 调用 `tmux_open` 后，如收到 `waiting_password`，用原会话调用 `tmux_fill_password`。终端就绪后可通过 `sftp_upload` 经同一条连接上传文件，服务器需开放 SFTP 子系统。
 
+对于使用账号密码的主机，Agent 也可以通过 `copy_host_password` 复制已保存的密码，用返回的命令、参数和子进程环境直接运行 Windows 自带的 `ssh.exe`。工作台随连接准备本机密码回调，OpenSSH 在认证时取用本次复制的密码。
+
 ## 开发与验证
 
 ```powershell

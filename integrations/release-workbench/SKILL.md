@@ -19,6 +19,8 @@ description: 通过项目 MCP 管理本机 Release Workbench 的项目、服务�
 
 ## 使用流程
 
+用户指定主机并要求普通 SSH 登录时，根据项目环境中保存的认证方式操作。账号密码已保存时，调用 `copy_host_password`，传入 projectId、environmentId 和 serverId。用返回的 `ssh.command` 和 `ssh.args` 启动本机 SSH 进程，将 `ssh.env` 合并到该进程的环境变量，保留终端输入输出。OpenSSH 在密码请求时从剪贴板取用对应凭据。每次连接按需重新复制，凭证有效期为两分钟。密码在 SSH 回调内使用。
+
 用户要求访问主机时，从项目环境查找已开启 `tmuxEnabled` 的主机。将 projectId、environmentId、serverId 传给 `tmux_open`。若返回 waiting_password，把同一个 sessionId 传给 `tmux_fill_password`，由工作台提交主机配置的密码。返回 ready 后，用 `tmux_send` 输入命令、`tmux_read` 读取结果。用户可在本机可见窗口操作同一远端 shell。遇到 sudo 等后续密码提示，等用户在终端输入后继续。会话结束后重新打开。
 
 用户要求上传文件时，在 ready 会话中用 `sftp_upload` 传 sessionId、本机绝对路径 localPath 和服务器目标文件路径 remotePath。目标已存在时，按用户的覆盖授权传 overwrite。收到 uploading 时用同一工具提交 sessionId 和 uploadId 查询，收到 complete 后报告目标路径与字节数。
