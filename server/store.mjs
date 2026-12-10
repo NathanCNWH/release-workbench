@@ -279,6 +279,7 @@ export class Store {
       dbCredentialConfigured: this.hasSecret(`db:${e.id}`),
       servers: e.servers.map((s) => ({
         ...s,
+        tmuxEnabled: s.tmuxEnabled === true,
         credentialConfigured: this.hasSecret(`ssh:${e.id}:${s.id}`),
       })),
     }));

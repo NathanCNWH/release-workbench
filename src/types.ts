@@ -50,6 +50,7 @@ export interface ServerConnection {
   port: string;
   username: string;
   authentication: "password" | "environment" | "key";
+  tmuxEnabled?: boolean;
   credentialConfigured?: boolean;
 }
 export interface JobBinding {

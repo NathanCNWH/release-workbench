@@ -49,6 +49,12 @@ npm run status
 
 数据库备份独立使用 mysqldump，支持 gzip 下载及 SHA256；工作台资料可导出为不含连接凭据的 JSON。外部 AI 页面提供 stdio MCP 配置和 Skill 下载，支持资料增删改查、版本合并和发布，没有内置模型。
 
+## 主机终端
+
+在安装 Windows 版 tmux（psmux）的机器上，进入「环境连接 → 服务与主机 → 编辑主机」，启用 tmux 登录后保存主机和环境。点击「打开终端」可登录并在桌面操作。同一环境内重复打开同一台主机会接回已有终端。「复制已保存密码」可将主机的账号密码复制到本机剪贴板。
+
+Agent 调用 `tmux_open` 后，如收到 `waiting_password`，用原会话调用 `tmux_fill_password`。终端就绪后可通过 `sftp_upload` 经同一条连接上传文件，服务器需开放 SFTP 子系统。
+
 ## 开发与验证
 
 ```powershell

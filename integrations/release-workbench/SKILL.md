@@ -19,6 +19,10 @@ description: 通过项目 MCP 管理本机 Release Workbench 的项目、服务�
 
 ## 使用流程
 
+用户要求访问主机时，从项目环境查找已开启 `tmuxEnabled` 的主机。将 projectId、environmentId、serverId 传给 `tmux_open`。若返回 waiting_password，把同一个 sessionId 传给 `tmux_fill_password`，由工作台提交主机配置的密码。返回 ready 后，用 `tmux_send` 输入命令、`tmux_read` 读取结果。用户可在本机可见窗口操作同一远端 shell。遇到 sudo 等后续密码提示，等用户在终端输入后继续。会话结束后重新打开。
+
+用户要求上传文件时，在 ready 会话中用 `sftp_upload` 传 sessionId、本机绝对路径 localPath 和服务器目标文件路径 remotePath。目标已存在时，按用户的覆盖授权传 overwrite。收到 uploading 时用同一工具提交 sessionId 和 uploadId 查询，收到 complete 后报告目标路径与字节数。
+
 1. 使用 `projects_list` 找到用户指定项目，再用 `project_context` 读取服务、版本和环境。serviceIds 为版本登记的涉及范围，实际发布服务需按本次用户要求独立确认，不能自动触发或按历史记录反推。
 2. 用户要求合并发布时，按指定顺序把 versionIds 传给 `version_merge`。相同 SQL 去重；同名不同 SQL 或同路径不同配置返回冲突。向用户展示选择，使用返回的冲突 key 和选项 id 构造 resolutions，不能自动猜测覆盖规则。
 3. 用户要求发布时，明确目标环境、要发布的服务及分支。只有任务支持分支参数时才指定分支；不能猜测未配置的 Job 或参数。

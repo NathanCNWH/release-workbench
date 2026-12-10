@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { sameSshTarget } from "./connections.mjs";
 import { AppError } from "./store.mjs";
 const text = z.string().max(2000),
   required = z.string().trim().min(1).max(160),
@@ -164,6 +165,7 @@ const schemas = {
                 port,
                 username: text.default(""),
                 authentication: z.enum(["password", "environment", "key"]),
+                tmuxEnabled: z.boolean().optional(),
               })
               .superRefine((server, ctx) => {
                 if (
@@ -258,7 +260,7 @@ export function validJenkinsUrl(value) {
     );
   return url.href.replace(/\/$/, "");
 }
-export function validateCollection(store, name, input) {
+export function validateCollection(store, name, input, { allowTmuxSettings = true } = {}) {
   if (!schemas[name]) throw new AppError("未知资料类型", 404);
   const data = parse(schemas[name], input);
   unique(data, (i) => i.id);
@@ -436,8 +438,18 @@ export function validateCollection(store, name, input) {
         );
     }
   }
-  if (name === "environments")
+  if (name === "environments") {
+    const previous = store.get("environments").data;
     for (const e of data) {
+      const former = previous.find((item) => item.id === e.id);
+      for (const host of e.servers) {
+        const old = former?.servers.find((item) => item.id === host.id);
+        const wasEnabled = old?.tmuxEnabled === true;
+        if (!allowTmuxSettings && host.tmuxEnabled !== undefined && host.tmuxEnabled !== wasEnabled)
+          throw new AppError("tmux 登录开关只能在工作台主机设置中修改", 403);
+        if (!allowTmuxSettings || host.tmuxEnabled === undefined)
+          host.tmuxEnabled = wasEnabled && sameSshTarget(old, host);
+      }
       unique(e.servers, (s) => s.id);
       unique(e.bindings, (b) => b.serviceId);
       for (const b of e.bindings) {
@@ -464,6 +476,7 @@ export function validateCollection(store, name, input) {
         }
       }
     }
+  }
   if (name === "jenkinsProfiles") {
     if (
       !data.some((p) => p.id === "frontend") ||

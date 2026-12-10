@@ -137,6 +137,7 @@ export function recordOperation(store, operation, input) {
     "port",
     "username",
     "authentication",
+    "tmuxEnabled",
     "credentialConfigured",
   ];
   if (
@@ -191,7 +192,7 @@ export function recordOperation(store, operation, input) {
     ];
   const saved = store.save(
     collection,
-    validateCollection(store, collection, all),
+    validateCollection(store, collection, all, { allowTmuxSettings: false }),
     input.revision,
   );
   if (operation === "delete" && entity === "environment") {

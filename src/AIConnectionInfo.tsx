@@ -49,6 +49,7 @@ export default function AIConnectionInfo() {
         前先启动本地应用。
       </Note>
       <h3>让外部 AI 管理资料</h3>
+      <p>在「编辑主机」开启 tmux 登录并保存环境配置后，可让 Agent 打开终端、调用工作台完成 SSH 认证，并通过同一会话上传文件。</p>
       <p>
         例如：“创建项目并登记服务”“为测试环境的 API
         服务关联两台主机”“新建版本并保存 SQL

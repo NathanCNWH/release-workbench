@@ -7,7 +7,7 @@ import {
   type SetStateAction,
 } from "react";
 import { createPortal } from "react-dom";
-import { Link2, Plus, Server, Unplug } from "lucide-react";
+import { Copy, Link2, Plus, Server, Terminal, Unplug } from "lucide-react";
 import type {
   Environment,
   JobBinding,
@@ -64,6 +64,8 @@ export default function ServiceHosts({
     [ghost, setGhost] = useState<Point | null>(null),
     [wires, setWires] = useState<Wire[]>([]);
   const [editor, setEditor] = useState<ServerConnection | null>(null),
+    [openingTerminal, setOpeningTerminal] = useState(false),
+    [copyingPassword, setCopyingPassword] = useState(false),
     [original, setOriginal] = useState(""),
     [secret, setSecret] = useState(""),
     [originalSecret, setOriginalSecret] = useState("");
@@ -153,6 +155,7 @@ export default function ServiceHosts({
           port: "22",
           username: "",
           authentication: "environment" as const,
+          tmuxEnabled: false,
         };
     setEditor(value);
     setOriginal(JSON.stringify(value));
@@ -173,6 +176,54 @@ export default function ServiceHosts({
   const ghostStart = activeService
     ? anchor(servicePorts.current.get(activeService))
     : null;
+  const savedHost = editor && saved.servers.find((host) => host.id === editor.id);
+  const terminalNeedsSave =
+    !!editor &&
+    (!savedHost ||
+      !!savedHost.tmuxEnabled !== !!editor.tmuxEnabled ||
+      savedHost.host !== editor.host ||
+      savedHost.port !== editor.port ||
+      savedHost.username !== editor.username ||
+      savedHost.authentication !== editor.authentication ||
+      !!secret ||
+      !!secrets[editor.id]);
+  async function openTerminal() {
+    if (!savedHost || terminalNeedsSave) return;
+    setOpeningTerminal(true);
+    setBusy(true);
+    try {
+      const result = await post<{
+        sessionId: string;
+        status: "waiting_password" | "ready";
+      }>("/terminals/open", {
+        projectId: saved.projectId,
+        environmentId: saved.id,
+        serverId: savedHost.id,
+      });
+      if (result.status === "waiting_password")
+        await post("/terminals/fill-password", { sessionId: result.sessionId });
+      notify(`已登录「${savedHost.name}」，可在 tmux 终端中操作。`);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "打开终端失败");
+    } finally {
+      setOpeningTerminal(false);
+      setBusy(false);
+    }
+  }
+  async function copySavedPassword() {
+    if (!savedHost) return;
+    setCopyingPassword(true);
+    try {
+      await post(`/environments/${encodeURIComponent(saved.id)}/copy-ssh-password`, {
+        serverId: savedHost.id,
+      });
+      notify("已复制登录密码到 Windows 剪贴板。");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "复制密码失败");
+    } finally {
+      setCopyingPassword(false);
+    }
+  }
   return (
     <>
       <div className="form-section-title host-graph-title">
@@ -501,34 +552,63 @@ export default function ServiceHosts({
                           }
                         />
                       </Field>
-                      <Field
-                        label={
-                          editor.authentication === "key"
-                            ? "SSH 私钥"
-                            : "登录密码"
-                        }
-                      >
-                        {editor.authentication === "key" ? (
-                          <textarea
-                            rows={5}
-                            autoComplete="off"
-                            placeholder="粘贴完整私钥；留空不修改已保存凭据"
-                            value={secret}
-                            onChange={(event) => setSecret(event.target.value)}
-                          />
-                        ) : (
-                          <input
-                            type="password"
-                            autoComplete="new-password"
-                            placeholder="留空不修改已保存凭据"
-                            value={secret}
-                            onChange={(event) => setSecret(event.target.value)}
-                          />
-                        )}
-                      </Field>
+                      <div className="host-credential">
+                        <Field
+                          label={editor.authentication === "key" ? "SSH 私钥" : "登录密码"}
+                        >
+                          {editor.authentication === "key" ? (
+                            <textarea
+                              rows={5}
+                              autoComplete="off"
+                              placeholder="粘贴完整私钥；留空不修改已保存凭据"
+                              value={secret}
+                              onChange={(event) => setSecret(event.target.value)}
+                            />
+                          ) : (
+                            <input
+                              type="password"
+                              autoComplete="new-password"
+                              placeholder="留空不修改已保存凭据"
+                              value={secret}
+                              onChange={(event) => setSecret(event.target.value)}
+                            />
+                          )}
+                        </Field>
+                        {editor.authentication === "password" &&
+                        savedHost?.authentication === "password" &&
+                        savedHost.credentialConfigured ? (
+                          <Button disabled={copyingPassword || busy} onClick={copySavedPassword}>
+                            <Copy size={14} />
+                            {copyingPassword ? "正在复制…" : "复制已保存密码"}
+                          </Button>
+                        ) : null}
+                      </div>
                     </>
                   )}
                 </div>
+                <div className="host-tmux-settings">
+                  <label className="checkbox">
+                    <input
+                      type="checkbox"
+                      checked={!!editor.tmuxEnabled}
+                      onChange={(event) =>
+                        setEditor({ ...editor, tmuxEnabled: event.target.checked })
+                      }
+                    />
+                    开启 tmux 登录
+                  </label>
+                  {editor.tmuxEnabled && (
+                    <Button disabled={busy || terminalNeedsSave} onClick={openTerminal}>
+                      <Terminal size={15} />
+                      {openingTerminal ? "正在登录…" : "打开终端"}
+                    </Button>
+                  )}
+                </div>
+                {(editor.tmuxEnabled || savedHost?.tmuxEnabled) && terminalNeedsSave && (
+                  <p className="muted small" role="status">
+                    请先保存主机，再保存环境配置，终端设置才会生效。
+                  </p>
+                )}
                 {draft.servers.some((s) => s.id === editor.id) && (
                   <div className="host-editor-actions">
                     <Button

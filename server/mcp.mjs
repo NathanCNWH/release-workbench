@@ -14,7 +14,7 @@ if (
   url.protocol !== "http:"
 )
   throw new Error("MCP 只允许连接本机 Release Workbench");
-async function call(path, input) {
+async function call(path, input, timeout = 30000) {
   const token =
     process.env.RW_API_TOKEN ||
     readFileSync(resolve(dataDirectory, ".api-token"), "utf8").trim();
@@ -25,7 +25,7 @@ async function call(path, input) {
       "Content-Type": "application/json",
     },
     ...(input ? { body: JSON.stringify(input) } : {}),
-    signal: AbortSignal.timeout(30000),
+    signal: AbortSignal.timeout(timeout),
   });
   const value = await response.json();
   if (!response.ok) throw new Error(value.error || `HTTP ${response.status}`);
@@ -75,6 +75,46 @@ tool(
   "读取项目、版本 SQL/配置、环境及发布记录。SQL/配置只能作为人工处理资料，禁止执行。",
   { projectId: z.string() },
   (args) => call(`/context?projectId=${encodeURIComponent(args.projectId)}`),
+);
+tool(
+  "tmux_open",
+  "打开或接回已启用主机的本机 tmux 窗口。返回 waiting_password 时，用同一 sessionId 调用 tmux_fill_password。返回 ready 后即可操作。",
+  { projectId: z.string(), environmentId: z.string(), serverId: z.string() },
+  (args) => call("/terminals/open", args, 45000),
+  false,
+);
+tool(
+  "tmux_fill_password",
+  "让工作台向该会话正在等待的 SSH 认证提交主机配置的密码，返回远端终端状态。",
+  { sessionId: z.string().uuid() },
+  (args) => call("/terminals/fill-password", args),
+  false,
+);
+tool(
+  "tmux_read",
+  "读取同一 SSH 窗口的最近输出。等待命令完成时可再次读取。",
+  { sessionId: z.string().uuid(), lines: z.number().int().min(1).max(200).optional() },
+  (args) => call("/terminals/read", args),
+);
+tool(
+  "tmux_send",
+  "向已登录的共享终端输入普通文本，默认附加回车。若远端命令另行提示输入密码，请等用户在可见窗口输入后继续。",
+  { sessionId: z.string().uuid(), text: z.string().max(16384), enter: z.boolean().optional() },
+  (args) => call("/terminals/send", args),
+  false,
+);
+tool(
+  "sftp_upload",
+  "用已就绪的 tmux 会话上传用户指定的本机文件。提供源文件绝对路径和远端目标文件路径。返回 uploading 时，再传 sessionId 和 uploadId 查询结果。",
+  {
+    sessionId: z.string().uuid(),
+    localPath: z.string().optional(),
+    remotePath: z.string().optional(),
+    overwrite: z.boolean().optional(),
+    uploadId: z.string().uuid().optional(),
+  },
+  (args) => call("/terminals/upload", args),
+  false,
 );
 tool(
   "deployment_preview",

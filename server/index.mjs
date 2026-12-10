@@ -15,6 +15,8 @@ import { Jenkins } from "./jenkins.mjs";
 import { Deployments } from "./deployments.mjs";
 import { Backups } from "./backups.mjs";
 import { checkMysql, checkSsh } from "./connections.mjs";
+import { copyToClipboard } from "./clipboard.mjs";
+import { Terminals } from "./terminals.mjs";
 import { acquireLock } from "./lock.mjs";
 import { editVersion, mergeVersions } from "./versions.mjs";
 import { checkVersionBranches } from "./git-branches.mjs";
@@ -22,6 +24,13 @@ import { MergeRequests } from "./merge-requests.mjs";
 import { recordOperation } from "./records.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const terminalActions = {
+  open: "open",
+  "fill-password": "fillPassword",
+  read: "read",
+  send: "send",
+  upload: "upload",
+};
 const sameToken = (a, b) => {
   if (typeof a !== "string" || typeof b !== "string") return false;
   const left = Buffer.from(a),
@@ -32,6 +41,8 @@ export async function createApp({
   directory = process.env.RW_DATA_DIR || resolve(ROOT, "data"),
   port = Number(process.env.RW_PORT || 4173),
   monitorOptions = {},
+  createTerminalWindow,
+  writeClipboard = copyToClipboard,
   serveFiles = true,
 } = {}) {
   const instanceId = randomUUID(),
@@ -44,6 +55,7 @@ export async function createApp({
     throw error;
   }
   const engine = new Deployments(store, monitorOptions),
+    terminals = new Terminals(store, createTerminalWindow),
     backups = new Backups(store),
     mergeRequests = new MergeRequests(store);
   const tokenPath = resolve(directory, ".api-token");
@@ -123,12 +135,21 @@ export async function createApp({
       const records = path.match(
         /^\/api\/records\/(list|get|create|update|delete)$/,
       );
-      if (req.method === "POST" && records)
-        return json(
-          res,
-          200,
-          recordOperation(store, records[1], await body(req)),
-        );
+      if (req.method === "POST" && records) {
+        const input = await body(req);
+        const result = recordOperation(store, records[1], input);
+        if (input.entity === "environment" && ["update", "delete"].includes(records[1]))
+          terminals.reconcile();
+        return json(res, 200, result);
+      }
+      const terminal = path.match(/^\/api\/terminals\/(open|fill-password|read|send|upload)$/);
+      if (req.method === "POST" && terminal) {
+        if (closing) throw new AppError("工作台正在关闭", 503);
+        const input = await body(req);
+        if (!input || typeof input !== "object" || Array.isArray(input))
+          throw new AppError("终端操作参数无效");
+        return json(res, 200, await terminals[terminalActions[terminal[1]]](input));
+      }
       if (req.method === "POST" && path === "/api/versions/merge")
         return json(res, 200, mergeVersions(store, await body(req)));
       if (req.method === "POST" && path === "/api/versions/edit")
@@ -195,8 +216,11 @@ export async function createApp({
           throw new AppError("缺少资料修订号", 409);
         if (!collections.includes(name) || name === gitLabSettingsCollection)
           throw new AppError("未知资料类型", 404);
-        const data = validateCollection(store, name, input.data);
+        const data = validateCollection(store, name, input.data, {
+          allowTmuxSettings: !bearer && localOrigin && req.headers["x-workbench-client"] === "local",
+        });
         store.save(name, data, input.revision);
+        if (name === "environments") terminals.reconcile();
         return json(res, 200, store.publicState()[name]);
       }
       if (req.method === "PUT" && path === "/api/credentials") {
@@ -221,9 +245,10 @@ export async function createApp({
             if (typeof value !== "string" || value.length > 100000)
               throw new AppError("凭据格式无效");
             if (key === "database") store.setSecret(`db:${e.id}`, value);
-            else if (e.servers.some((s) => s.id === key))
+            else if (e.servers.some((s) => s.id === key)) {
               store.setSecret(`ssh:${e.id}:${key}`, value);
-            else throw new AppError("凭据对应的服务器不存在");
+              if (value) terminals.credentialChanged(e.id, key);
+            } else throw new AppError("凭据对应的服务器不存在");
           }
         } else throw new AppError("未知凭据类型");
         return json(res, 200, { ok: true });
@@ -245,6 +270,20 @@ export async function createApp({
         return json(res, 200, await profile(job[1]).metadata(jobPath));
       }
       const connection = path.match(/^\/api\/environments\/([^/]+)\/check$/);
+      const clipboard = path.match(/^\/api\/environments\/([^/]+)\/copy-ssh-password$/);
+      if (req.method === "POST" && clipboard) {
+        if (bearer || !localOrigin || req.headers["sec-fetch-site"] !== "same-origin")
+          throw new AppError("请在本机工作台的主机弹窗复制密码", 403);
+        const { serverId } = await body(req) || {};
+        const environment = store.get("environments").data.find((item) => item.id === decodeURIComponent(clipboard[1]));
+        const host = environment?.servers.find((item) => item.id === serverId);
+        if (!host) throw new AppError("主机不存在", 404);
+        if (host.authentication !== "password") throw new AppError("该主机的认证方式未使用已保存密码", 409);
+        const value = store.secret(`ssh:${environment.id}:${host.id}`);
+        if (!value) throw new AppError("这台主机尚未保存登录密码", 404);
+        await writeClipboard(value);
+        return json(res, 200, { ok: true });
+      }
       if (req.method === "POST" && connection) {
         const input = await body(req),
           e = store
@@ -326,6 +365,7 @@ export async function createApp({
             "资料查询、新增、编辑、删除或归档",
             "多版本合并发布资料",
             "预览并触发已绑定 Jenkins Job",
+            "打开已启用主机的 tmux 终端、填入 SSH 密码并在同一会话上传文件",
           ],
           manualActions: ["SQL 人工执行", "配置人工更新"],
         });
@@ -384,6 +424,7 @@ export async function createApp({
   async function stop() {
     if (closing) return;
     closing = true;
+    terminals.stop();
     engine.stop();
     await new Promise((resolveClose) => server.close(resolveClose));
     await backups.stop();

@@ -4729,6 +4729,17 @@ strong {
 .host-empty p {
   margin: 12px;
 }
+.host-tmux-settings {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+.host-credential > .button {
+  margin-top: 8px;
+}
 .host-editor-actions {
   display: flex;
   justify-content: space-between;
