@@ -51,11 +51,13 @@ npm run status
 
 ## 主机终端
 
+主机已保存账号密码时，即使开启了 tmux，Agent 也优先调用 `copy_host_password` 将密码复制到本机剪贴板，再用返回的命令、参数和子进程环境启动 Windows 自带的 OpenSSH。密码由 `SSH_ASKPASS` 在认证时取用。登录成功后沿用原连接，执行命令报错不会切换终端。
+
+复制或登录失败后，Agent 才改用同一主机已开启的 tmux。主机指纹不符时停止并请用户核对。需要共享终端或使用 `sftp_upload` 时，可直接指定 tmux。
+
 在安装 Windows 版 tmux（psmux）的机器上，进入「环境连接 → 服务与主机 → 编辑主机」，启用 tmux 登录后保存主机和环境。点击「打开终端」可登录并在桌面操作。同一环境内重复打开同一台主机会接回已有终端。「复制已保存密码」可将主机的账号密码复制到本机剪贴板。
 
 Agent 调用 `tmux_open` 后，如收到 `waiting_password`，用原会话调用 `tmux_fill_password`。终端就绪后可通过 `sftp_upload` 经同一条连接上传文件，服务器需开放 SFTP 子系统。
-
-对于使用账号密码的主机，Agent 也可以通过 `copy_host_password` 复制已保存的密码，用返回的命令、参数和子进程环境直接运行 Windows 自带的 `ssh.exe`。工作台随连接准备本机密码回调，OpenSSH 在认证时取用本次复制的密码。
 
 ## 开发与验证
 

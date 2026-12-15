@@ -31,7 +31,14 @@ async function call(path, input, timeout = 30000) {
   if (!response.ok) throw new Error(value.error || `HTTP ${response.status}`);
   return value;
 }
-const server = new McpServer({ name: "release-workbench", version: "0.7.0" });
+const sshLogin =
+  "登录已保存账号密码的主机时，优先调用 copy_host_password，通过剪贴板和本机 OpenSSH 登录。" +
+  "主机指纹不符时停止并请用户核对。仅在复制或登录失败且该主机已开启 tmux 时，才调用 tmux_open。" +
+  "登录成功后沿用 SSH 连接，远端命令报错不触发切换。用户指定 tmux、共享终端或需要 sftp_upload 时可直接使用 tmux。";
+const server = new McpServer(
+  { name: "release-workbench", version: "0.7.0" },
+  { instructions: sshLogin },
+);
 function tool(name, description, inputSchema, handler, readOnly = true, destructive = !readOnly) {
   server.registerTool(
     name,
@@ -72,13 +79,18 @@ tool(
 );
 tool(
   "project_context",
-  "读取项目、版本 SQL/配置、环境及发布记录。SQL/配置只能作为人工处理资料，禁止执行。",
+  "读取项目、版本 SQL/配置、环境及发布记录。SQL/配置只能作为人工处理资料，禁止执行。登录主机先核对认证方式，已保存账号密码时优先调用 copy_host_password。",
   { projectId: z.string() },
-  (args) => call(`/context?projectId=${encodeURIComponent(args.projectId)}`),
+  async ({ projectId }) => ({
+    sshLogin,
+    ...(await call(`/context?projectId=${encodeURIComponent(projectId)}`)),
+  }),
 );
 tool(
   "copy_host_password",
-  "为用户指定的项目、环境及主机复制已保存的账号密码到本机 Windows 剪贴板，返回普通 OpenSSH 的启动参数。用 ssh.command、ssh.args 和 ssh.env 直接启动本机进程；密码仅由 SSH_ASKPASS 取用。",
+  "已保存账号密码的主机首选此工具登录。将指定主机的密码复制到 Windows 剪贴板后，" +
+    "用返回的 ssh.command 和 ssh.args 启动本机 OpenSSH，将 ssh.env 合并到子进程环境。密码仅由 SSH_ASKPASS 取用。" +
+    "登录成功后沿用该连接。主机指纹不符时停止。仅在复制或登录失败且该主机已开启 tmux 时，才调用 tmux_open。",
   { projectId: z.string().min(1), environmentId: z.string().min(1), serverId: z.string().min(1) },
   (args) => call("/ssh/copy-host-password", args),
   false,
@@ -86,7 +98,8 @@ tool(
 );
 tool(
   "tmux_open",
-  "打开或接回已启用主机的本机 tmux 窗口。返回 waiting_password 时，用同一 sessionId 调用 tmux_fill_password。返回 ready 后即可操作。",
+  "备用登录方式。已保存账号密码时，先用 copy_host_password 和 OpenSSH，复制或登录失败后才打开或接回该主机已启用的 tmux 终端。指纹不符时停止。" +
+    "用户指定 tmux、共享终端或需要 sftp_upload 时可直接打开。返回 waiting_password 时，用同一 sessionId 调用 tmux_fill_password。返回 ready 后即可操作。",
   { projectId: z.string(), environmentId: z.string(), serverId: z.string() },
   (args) => call("/terminals/open", args, 45000),
   false,

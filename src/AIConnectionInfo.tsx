@@ -41,7 +41,7 @@ export default function AIConnectionInfo() {
       </Note>
       <h3>使用工作台能力</h3>
       <p>
-        在 AI 客户端按任务指定项目、环境或版本。主机已保存账号密码时可用普通 SSH 登录，已开启 tmux 的主机可共用终端并上传文件。
+        在 AI 客户端按任务指定项目、环境或版本。主机已保存账号密码时，AI 优先将密码复制到剪贴板并通过 OpenSSH 登录。复制或登录失败后，才改用该主机已开启的 tmux。你也可以指定用 tmux 共享终端或上传文件。
       </p>
       <p className="muted small">
         工具参数和使用顺序见 Skill 说明。

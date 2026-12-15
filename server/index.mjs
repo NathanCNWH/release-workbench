@@ -379,8 +379,8 @@ export async function createApp({
             "资料查询、新增、编辑、删除或归档",
             "多版本合并发布资料",
             "预览并触发已绑定 Jenkins Job",
-            "打开已启用主机的 tmux 终端、填入 SSH 密码并在同一会话上传文件",
-            "复制主机保存的密码并使用普通 OpenSSH 登录",
+            "已保存账号密码时优先调用 copy_host_password，通过剪贴板和本机 OpenSSH 登录",
+            "复制或登录失败后可用同一主机已开启的 tmux 终端，也可按用户要求共享终端或在同一会话上传文件",
           ],
           manualActions: ["SQL 人工执行", "配置人工更新"],
         });

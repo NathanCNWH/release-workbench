@@ -80,6 +80,32 @@ test("API rejects foreign origins, saves revisions, exports backups without cred
     await client.connect(transport);
     const tools = await client.listTools();
     assert.ok(tools.tools.some((t) => t.name === "deployment_run"));
+    const description = (name) => tools.tools.find((t) => t.name === name)?.description;
+    const priority = /优先.*copy_host_password.*OpenSSH.*失败.*tmux_open/;
+    assert.match(client.getInstructions(), priority);
+    assert.match(description("project_context"), /优先.*copy_host_password/);
+    assert.match(
+      description("copy_host_password"),
+      /首选.*剪贴板.*ssh\.command.*ssh\.args.*ssh\.env.*失败.*tmux_open/,
+    );
+    assert.match(description("tmux_open"), /copy_host_password.*OpenSSH.*失败.*才/);
+    const context = await client.callTool({
+      name: "project_context",
+      arguments: { projectId: "p1" },
+    });
+    assert.equal(context.isError, undefined);
+    const { sshLogin, allowedActions } = JSON.parse(context.content[0].text);
+    assert.equal(sshLogin, client.getInstructions());
+    assert.match(sshLogin, /指纹.*停止/);
+    assert.match(sshLogin, /命令报错不触发切换/);
+    assert.match(sshLogin, /共享终端.*sftp_upload/);
+    const loginActions = allowedActions.filter((action) => /OpenSSH|tmux/.test(action));
+    assert.match(loginActions[0], /OpenSSH/);
+    assert.match(loginActions[1], /失败.*tmux/);
+    const skill = await (await fetch(`${base}/api/skill/download`)).text();
+    assert.match(skill, /优先.*copy_host_password/);
+    assert.match(skill, /失败.*才.*tmux_open/);
+    assert.match(skill, /未开启.*不自行更改设置/);
     const projects = await client.callTool({
       name: "projects_list",
       arguments: {},

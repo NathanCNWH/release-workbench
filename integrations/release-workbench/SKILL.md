@@ -17,13 +17,22 @@ description: 通过项目 MCP 管理本机 Release Workbench 的项目、服务�
 
 用 `record_update` 单独切换版本状态，可选草稿、就绪、已发布、已归档。编辑版本资源前先设置 status=草稿，再读取最新 revision 提交资源变更。关联版本的部署全部构建成功后，工作台会自动标记为已发布。
 
-## 使用流程
+## 登录主机
 
-用户指定主机并要求普通 SSH 登录时，根据项目环境中保存的认证方式操作。账号密码已保存时，调用 `copy_host_password`，传入 projectId、environmentId 和 serverId。用返回的 `ssh.command` 和 `ssh.args` 启动本机 SSH 进程，将 `ssh.env` 合并到该进程的环境变量，保留终端输入输出。OpenSSH 在密码请求时从剪贴板取用对应凭据。每次连接按需重新复制，凭证有效期为两分钟。密码在 SSH 回调内使用。
+用 `project_context` 核对用户指定的项目、环境和主机。按主机配置的认证方式登录。密钥和环境变量认证沿用原方式，不调用密码复制工具。
 
-用户要求访问主机时，从项目环境查找已开启 `tmuxEnabled` 的主机。将 projectId、environmentId、serverId 传给 `tmux_open`。若返回 waiting_password，把同一个 sessionId 传给 `tmux_fill_password`，由工作台提交主机配置的密码。返回 ready 后，用 `tmux_send` 输入命令、`tmux_read` 读取结果。用户可在本机可见窗口操作同一远端 shell。遇到 sudo 等后续密码提示，等用户在终端输入后继续。会话结束后重新打开。
+1. 已保存账号密码（`authentication=password` 且 `credentialConfigured=true`）时，优先调用 `copy_host_password`，传入 projectId、environmentId 和 serverId。已开启 tmux 的主机也遵循这个顺序。
+2. 复制成功后，用返回的 `ssh.command` 和 `ssh.args` 启动本机 OpenSSH，将 `ssh.env` 合并到该子进程的环境变量，保留终端输入输出。由 `SSH_ASKPASS` 从剪贴板取用密码，不自行读取或输出密码。凭证两分钟内有效，只能使用一次。
+3. 确认已登录后沿用该 SSH 连接。远端命令报错不切换登录方式。主机指纹不符时停止并请用户核对。
+4. 仅在复制密码或 OpenSSH 登录失败后，才对同一台已开启 `tmuxEnabled` 的主机调用 `tmux_open`。未开启时说明失败原因，不自行更改设置。
+
+## 共享终端与上传
+
+用户明确指定 tmux、共享终端或需要使用 `sftp_upload` 时，可直接使用已开启的 tmux。将 projectId、environmentId 和 serverId 传给 `tmux_open`。若返回 `waiting_password`，把同一个 sessionId 传给 `tmux_fill_password`，由工作台提交主机配置的密码。返回 `ready` 后，用 `tmux_send` 输入命令、`tmux_read` 读取结果。用户可在本机可见窗口操作同一远端 shell。遇到 sudo 等后续密码提示，等用户在终端输入后继续。会话结束后重新打开。
 
 用户要求上传文件时，在 ready 会话中用 `sftp_upload` 传 sessionId、本机绝对路径 localPath 和服务器目标文件路径 remotePath。目标已存在时，按用户的覆盖授权传 overwrite。收到 uploading 时用同一工具提交 sessionId 和 uploadId 查询，收到 complete 后报告目标路径与字节数。
+
+## 版本与发布
 
 1. 使用 `projects_list` 找到用户指定项目，再用 `project_context` 读取服务、版本和环境。serviceIds 为版本登记的涉及范围，实际发布服务需按本次用户要求独立确认，不能自动触发或按历史记录反推。
 2. 用户要求合并发布时，按指定顺序把 versionIds 传给 `version_merge`。相同 SQL 去重；同名不同 SQL 或同路径不同配置返回冲突。向用户展示选择，使用返回的冲突 key 和选项 id 构造 resolutions，不能自动猜测覆盖规则。
