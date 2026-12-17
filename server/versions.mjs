@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { posix } from "node:path";
 import { z } from "zod";
 import { AppError } from "./store.mjs";
-import { gitBranchName, parse } from "./validation.mjs";
+import { branchMode, gitBranchName, parse } from "./validation.mjs";
 
 const normalize = (text) => text.replace(/\r\n/g, "\n").trim();
 const hash = (text) => createHash("sha256").update(text).digest("hex");
@@ -12,6 +12,7 @@ const versionEdit = z.object({
   revision: z.number().int().nonnegative(),
   title: z.string().trim().min(1).max(160),
   branchName: gitBranchName.optional(),
+  branchMode: branchMode.optional(),
   confirmed: z.boolean().optional(),
 });
 
@@ -31,16 +32,35 @@ export function editVersion(store, input) {
   if (target.status === "已发布")
     throw new AppError("已发布版本资料只读，请先调整版本状态。");
 
-  const related = data.filter((item) => item.name === target.name);
-  const registered = related.find((item) => item.branchName)?.branchName;
-  const branchName = edit.branchName ?? registered;
-  const renamed = registered && branchName !== registered;
-  if (renamed && related.length > 1 && edit.confirmed !== true)
-    throw new AppError("请确认同步其他项目的同版本号分支名。");
+  const mode = edit.branchMode ?? target.branchMode ?? "shared";
+  const shared = data.filter(
+    (item) => item.name === target.name && item.branchMode !== "project",
+  );
+  const registered = shared.find((item) => item.branchName)?.branchName;
+  const wasIndependent = target.branchMode === "project";
+  let branchName = edit.branchName;
+  let sync = false;
+  if (mode === "project") {
+    if (wasIndependent) branchName ??= target.branchName;
+    if (!branchName) throw new AppError("请填写本项目的分支名。");
+  } else {
+    branchName ??= registered;
+    if (wasIndependent && !branchName) throw new AppError("请填写统一分支名。");
+    if (wasIndependent && registered && branchName !== registered)
+      throw new AppError("切回统一分支时请沿用已登记的分支名。");
+    const others = shared.filter((item) => item.id !== target.id);
+    sync = !!branchName && branchName !== registered && others.length > 0;
+    if (sync && others.some((item) => item.status === "已发布"))
+      throw new AppError("统一分支关联了已发布版本，无法同步改名。可选择「本项目单独设置」。");
+    if (sync && edit.confirmed !== true)
+      throw new AppError("请确认同步其他项目的统一分支名。");
+  }
 
   const updated = data.map((item) => {
-    if (item.id === target.id) return { ...item, title: edit.title, branchName };
-    if (renamed && item.name === target.name) return { ...item, branchName };
+    if (item.id === target.id)
+      return { ...item, title: edit.title, branchMode: mode, branchName };
+    if (sync && item.name === target.name && item.branchMode !== "project")
+      return { ...item, branchName };
     return item;
   });
   const saved = store.save("releases", updated, edit.revision);

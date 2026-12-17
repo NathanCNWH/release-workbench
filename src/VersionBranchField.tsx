@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "./api";
+import type { BranchMode } from "./types";
 import { Badge, Button } from "./ui";
 
 type RepositoryCheck = { repository: string; services: string[] } & (
@@ -92,6 +93,43 @@ function RepositoryResult({
         </>
       )}
     </li>
+  );
+}
+
+export function BranchModeChoice({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: BranchMode;
+  onChange: (value: BranchMode) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="branch-mode" role="radiogroup" aria-label="分支设置">
+      <label className="checkbox">
+        <input
+          type="radio"
+          name="branchMode"
+          value="shared"
+          checked={value === "shared"}
+          onChange={() => onChange("shared")}
+          disabled={disabled}
+        />
+        使用统一分支
+      </label>
+      <label className="checkbox">
+        <input
+          type="radio"
+          name="branchMode"
+          value="project"
+          checked={value === "project"}
+          onChange={() => onChange("project")}
+          disabled={disabled}
+        />
+        本项目单独设置
+      </label>
+    </div>
   );
 }
 

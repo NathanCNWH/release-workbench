@@ -49,6 +49,7 @@ const binding = z.object({
   branches: z.array(required).max(2000),
   defaultBranch: text,
 });
+export const branchMode = z.enum(["shared", "project"]);
 export const gitBranchName = required.refine(
   (branch) =>
     branch !== "HEAD" &&
@@ -136,6 +137,7 @@ const schemas = {
         name: required,
         title: required,
         branchName: gitBranchName.optional(),
+        branchMode: branchMode.optional(),
         status: z.enum(["草稿", "就绪", "测试中", "已发布", "已归档"]),
         hidden: z.boolean().optional(),
         created: text,
@@ -389,32 +391,40 @@ export function validateCollection(store, name, input, { allowTmuxSettings = tru
     const savedById = new Map(savedVersions.map((item) => [item.id, item]));
     const savedBranchesByName = new Map(
       savedVersions
-        .filter((item) => item.branchName)
+        .filter((item) => item.branchMode !== "project" && item.branchName)
         .map((item) => [item.name, item.branchName]),
     );
     const branchesByName = new Map(savedBranchesByName);
     for (const item of data) {
-      if (!item.branchName) continue;
+      if (item.branchMode === "project" || !item.branchName) continue;
       const registeredBranch = branchesByName.get(item.name);
       if (registeredBranch && item.branchName !== registeredBranch)
         throw new AppError(
-          `版本「${item.name}」已登记分支「${registeredBranch}」，各项目须沿用同一分支名。`,
+          `版本「${item.name}」的统一分支为「${registeredBranch}」。如需使用其他分支，请选择「本项目单独设置」。`,
         );
       branchesByName.set(item.name, item.branchName);
     }
     for (const item of data) {
       const old = savedById.get(item.id);
-      if (!old) {
+      if (old) {
+        if (
+          old.branchName !== item.branchName ||
+          (old.branchMode ?? "shared") !== (item.branchMode ?? "shared")
+        )
+          throw new AppError(`请通过「编辑版本」修改版本「${item.name}」的分支设置。`);
+      } else if (item.branchMode === "project") {
+        if (!item.branchName)
+          throw new AppError(`请填写版本「${item.name}」的项目分支名。`);
+      } else {
         item.branchName ??= branchesByName.get(item.name);
         if (
           !item.branchName ||
           (!savedBranchesByName.has(item.name) && !defaultBranchDate(item.branchName))
         )
           throw new AppError(
-            `首次创建版本「${item.name}」时，须登记 feature/zy_yyyyMMdd_{功能} 分支名。`,
+            `首次登记版本「${item.name}」的统一分支时，须使用 feature/zy_yyyyMMdd_{功能} 分支名。`,
           );
-      } else if (old.branchName !== item.branchName)
-        throw new AppError(`请通过「编辑版本」修改版本「${item.name}」的分支名。`);
+      }
       item.components = []; // Actual service scope belongs exclusively to deployment snapshots.
       unique(item.serviceIds, (value) => value, "版本涉及服务不能重复");
       if (

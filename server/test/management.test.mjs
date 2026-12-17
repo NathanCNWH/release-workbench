@@ -228,6 +228,28 @@ test("MCP manages all six business entities with revisions and reference protect
       },
     );
     const fixedScope = { entity: "version", projectId: p2.id };
+    const independent = await create(
+      { entity: "project" },
+      { name: "独立分支项目", key: "independent" },
+    );
+    const independentScope = { entity: "version", projectId: independent.id };
+    const own = await create(independentScope, {
+      name: fixed.name,
+      branchMode: "project",
+      branchName: "release/own",
+    });
+    const changed = await update(independentScope, own.id, { title: "只改描述" });
+    assert.equal(changed.record.branchMode, "project");
+    assert.equal(changed.record.branchName, "release/own");
+    const follower = await create(
+      { entity: "project" },
+      { name: "统一分支项目", key: "follower" },
+    );
+    const following = await create(
+      { entity: "version", projectId: follower.id },
+      { name: fixed.name },
+    );
+    assert.equal(following.branchName, fixed.branchName);
     await update(fixedScope, fixed.id, { status: "草稿" });
     const editable = await update(fixedScope, fixed.id, {
       title: "取消就绪后可继续编辑",

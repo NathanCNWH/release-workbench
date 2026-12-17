@@ -1,34 +1,50 @@
 import { useState } from "react";
-import type { Release } from "./types";
+import type { BranchMode, Release } from "./types";
 import { Button, Field, Modal } from "./ui";
-import VersionBranchField from "./VersionBranchField";
+import VersionBranchField, { BranchModeChoice } from "./VersionBranchField";
 
 export default function VersionEditDialog({
   release,
   registeredBranch,
   otherProjects,
+  sharedLocked,
   onSave,
   onClose,
 }: {
   release: Release;
   registeredBranch?: string;
   otherProjects: string[];
+  sharedLocked: boolean;
   onSave: (values: {
     title: string;
     branchName?: string;
+    branchMode: BranchMode;
     confirmed: boolean;
   }) => Promise<void>;
   onClose: () => void;
 }) {
-  const [branch, setBranch] = useState(registeredBranch || "");
+  const [mode, setMode] = useState<BranchMode>(release.branchMode ?? "shared");
+  const [sharedBranch, setSharedBranch] = useState(registeredBranch ?? "");
+  const [projectBranch, setProjectBranch] = useState(release.branchName ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const independent = mode === "project";
+  const rejoining = !independent && release.branchMode === "project";
+  const branch = independent ? projectBranch : sharedBranch;
   const branchName = branch.trim();
+  const required = independent || rejoining || !!registeredBranch;
   const changesOtherProjects =
-    !!registeredBranch &&
+    !independent &&
     !!branchName &&
     branchName !== registeredBranch &&
     otherProjects.length > 0;
+  function branchHint() {
+    if (independent) return "仅用于本项目的这个版本，不跟随统一分支改名。";
+    if (rejoining && registeredBranch) return "保存后，本项目将重新跟随统一分支。";
+    if (sharedLocked) return "已有项目发布了该版本，统一分支只读。可为本项目单独设置。";
+    if (changesOtherProjects) return `将同步到 ${otherProjects.join("、")}`;
+    if (rejoining) return "暂无统一分支，请填写新的统一分支名。";
+  }
   const close = () => {
     if (!saving) onClose();
   };
@@ -40,11 +56,11 @@ export default function VersionEditDialog({
           event.preventDefault();
           const title = String(new FormData(event.currentTarget).get("title") || "").trim();
           if (!title) return setError("请填写分支描述。");
-          if (registeredBranch && !branchName) return setError("请填写分支名。");
+          if (required && !branchName) return setError("请填写分支名。");
           if (
             changesOtherProjects &&
             !window.confirm(
-              `将版本「${release.name}」的分支改为「${branchName}」，并同步到其他项目「${otherProjects.join("、")}」？`,
+              `将版本「${release.name}」的统一分支改为「${branchName}」，并同步到「${otherProjects.join("、")}」？`,
             )
           )
             return;
@@ -54,6 +70,7 @@ export default function VersionEditDialog({
             await onSave({
               title,
               branchName: branchName || undefined,
+              branchMode: mode,
               confirmed: changesOtherProjects,
             });
           } catch (error) {
@@ -72,24 +89,27 @@ export default function VersionEditDialog({
               disabled={saving}
             />
           </Field>
+          <BranchModeChoice
+            value={mode}
+            disabled={saving}
+            onChange={(next) => {
+              setMode(next);
+              setError("");
+            }}
+          />
           <VersionBranchField
             projectId={release.projectId}
             branchName={branchName}
             serviceIds={release.serviceIds || []}
           >
-            <Field
-              label="分支名"
-              required={!!registeredBranch}
-              hint={
-                changesOtherProjects
-                  ? `将同步到 ${otherProjects.join("、")}`
-                  : undefined
-              }
-            >
+            <Field label="分支名" required={required} hint={branchHint()}>
               <input
                 value={branch}
-                onChange={(event) => setBranch(event.target.value)}
-                required={!!registeredBranch}
+                onChange={(event) =>
+                  (independent ? setProjectBranch : setSharedBranch)(event.target.value)
+                }
+                required={required}
+                readOnly={!independent && (sharedLocked || (rejoining && !!registeredBranch))}
                 maxLength={160}
                 disabled={saving}
               />

@@ -90,6 +90,7 @@ export interface ConfigFile {
   content: string;
   previousContent: string;
 }
+export type BranchMode = "shared" | "project";
 export interface Release {
   id: string;
   projectId: string;
@@ -97,6 +98,7 @@ export interface Release {
   title: string;
   status: ReleaseStatus;
   branchName?: string;
+  branchMode?: BranchMode;
   hidden?: boolean;
   created: string;
   author: string;

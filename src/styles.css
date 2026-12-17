@@ -2853,6 +2853,17 @@ strong {
 .modal-body > .field:last-child {
   margin-bottom: 0;
 }
+.branch-mode {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  margin-bottom: 12px;
+}
+.branch-mode .checkbox {
+  margin: 0;
+  color: #526344;
+  font-size: 14px;
+}
 .version-branch-field {
   margin-bottom: 18px;
 }

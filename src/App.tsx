@@ -43,6 +43,7 @@ import {
 import { nextVersion, planSteps } from "./data";
 import { releaseStatuses } from "./types";
 import type {
+  BranchMode,
   ConfigFile,
   Deployment,
   Environment,
@@ -75,7 +76,7 @@ import AIConnectionInfo from "./AIConnectionInfo";
 import AIProjectExport from "./AIProjectExport";
 import ProjectSwitcher from "./ProjectSwitcher";
 import ProjectNotes from "./ProjectNotes";
-import VersionBranchField from "./VersionBranchField";
+import VersionBranchField, { BranchModeChoice } from "./VersionBranchField";
 import VersionEditDialog from "./VersionEditDialog";
 import VersionServices, { VersionServiceEditor } from "./VersionServices";
 import { useCollection, useWorkbench } from "./state";
@@ -205,6 +206,7 @@ export default function App() {
     revision: number;
     registeredBranch?: string;
     otherProjects: string[];
+    sharedLocked: boolean;
   } | null>(null);
   const [editingScript, setEditingScript] = useState<SqlScript | null>(null);
   const [editingConfig, setEditingConfig] = useState<ConfigFile | null>(null);
@@ -216,6 +218,8 @@ export default function App() {
   const [recordFilter, setRecordFilter] = useState("全部");
   const [versionName, setVersionName] = useState("");
   const [versionFeature, setVersionFeature] = useState("");
+  const [versionBranchMode, setVersionBranchMode] = useState<BranchMode>("shared");
+  const [projectBranch, setProjectBranch] = useState("");
   const [versionServiceIds, setVersionServiceIds] = useState<string[]>([]);
   useEffect(() => {
     setVersionServiceIds([]);
@@ -241,12 +245,17 @@ export default function App() {
   const registeredVersionBranch =
     dialog === "version"
       ? releases.find(
-          (item) => item.name === versionName.trim() && item.branchName,
+          (item) =>
+            item.name === versionName.trim() &&
+            item.branchMode !== "project" &&
+            item.branchName,
         )?.branchName
       : undefined;
-  const versionBranchPreview =
-    registeredVersionBranch ??
-    (dialog === "version" ? versionBranchName(stamp(), versionFeature) : "");
+  const independentBranch = versionBranchMode === "project";
+  const versionBranchPreview = independentBranch
+    ? projectBranch.trim()
+    : registeredVersionBranch ??
+      (dialog === "version" ? versionBranchName(stamp(), versionFeature) : "");
   const involvedServices = (value: Release) =>
     projectServices.filter((service) =>
       (value.serviceIds || []).includes(service.id),
@@ -313,14 +322,19 @@ export default function App() {
   function openVersionForm() {
     setVersionName(nextVersion(releases, projectId));
     setVersionFeature("");
+    setVersionBranchMode("shared");
+    setProjectBranch("");
     setDialog("version");
   }
   function openVersionEdit(version: Release) {
-    const related = releases.filter((item) => item.name === version.name);
+    const related = releases.filter(
+      (item) => item.name === version.name && item.branchMode !== "project",
+    );
     setEditingVersion({
       release: version,
       revision: workbench.state.releases.revision,
       registeredBranch: related.find((item) => item.branchName)?.branchName,
+      sharedLocked: related.some((item) => item.status === "已发布"),
       otherProjects: related
         .filter((item) => item.projectId !== version.projectId)
         .map((item) => projects.find((project) => project.id === item.projectId)?.name ?? item.projectId),
@@ -2293,9 +2307,11 @@ export default function App() {
               )
                 return notify("当前项目中已经存在这个版本号。");
               const created = stamp();
-              const branchName =
-                registeredVersionBranch ?? versionBranchName(created, versionFeature);
-              if (!branchName) return notify("请填写功能标识。");
+              const branchName = independentBranch
+                ? projectBranch.trim()
+                : registeredVersionBranch ?? versionBranchName(created, versionFeature);
+              if (!branchName)
+                return notify(independentBranch ? "请填写本项目的分支名。" : "请填写功能标识。");
               const base = projectReleases.find(
                 (item) => item.id === text(form, "base"),
               );
@@ -2305,6 +2321,7 @@ export default function App() {
                 name,
                 title: text(form, "title"),
                 branchName,
+                branchMode: versionBranchMode,
                 status: "草稿",
                 created,
                 author: "本地用户",
@@ -2359,7 +2376,8 @@ export default function App() {
                   maxLength={80}
                 />
               </Field>
-              {!registeredVersionBranch && (
+              <BranchModeChoice value={versionBranchMode} onChange={setVersionBranchMode} />
+              {!independentBranch && !registeredVersionBranch && (
                 <Field label="功能标识" required>
                   <input
                     value={versionFeature}
@@ -2377,16 +2395,22 @@ export default function App() {
               >
                 <Field
                   label="分支名"
+                  required={independentBranch}
                   hint={
-                    registeredVersionBranch
-                      ? "自动沿用已登记的同版本分支。"
-                      : undefined
+                    independentBranch
+                      ? "仅用于本项目的这个版本，不跟随统一分支改名。"
+                      : registeredVersionBranch
+                        ? "自动沿用同版本号的统一分支。"
+                        : undefined
                   }
                 >
                   <input
-                    value={versionBranchPreview}
-                    placeholder="填写功能标识后生成"
-                    readOnly
+                    value={independentBranch ? projectBranch : versionBranchPreview}
+                    onChange={(event) => setProjectBranch(event.target.value)}
+                    placeholder={independentBranch ? "填写 Git 分支名" : "填写功能标识后生成"}
+                    maxLength={160}
+                    required={independentBranch}
+                    readOnly={!independentBranch}
                   />
                 </Field>
               </VersionBranchField>
@@ -2461,6 +2485,7 @@ export default function App() {
           release={editingVersion.release}
           registeredBranch={editingVersion.registeredBranch}
           otherProjects={editingVersion.otherProjects}
+          sharedLocked={editingVersion.sharedLocked}
           onClose={closeDialog}
           onSave={async (values) => {
             await post("/versions/edit", {
