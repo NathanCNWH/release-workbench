@@ -5,7 +5,10 @@ import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
 import { AppError } from "./store.mjs";
-import { gitBranchName, parse, releaseBranchDate } from "./validation.mjs";
+import {
+  gitBranchName, parse, releaseBranchDate, repositoryBranches, validateRepositoryBranches,
+} from "./validation.mjs";
+import { versionRepositories } from "../shared/repositories.ts";
 
 const execute = promisify(execFile);
 const gitEnv = {
@@ -29,6 +32,7 @@ for (const key of [
 const inputSchema = z.object({
   projectId: z.string().min(1),
   branchName: gitBranchName,
+  repositoryBranches: repositoryBranches.optional(),
   serviceIds: z.array(z.string().min(1)).min(1, "请选择涉及服务").max(300),
 });
 const masterRef = "refs/heads/master";
@@ -126,8 +130,9 @@ async function inspectRepository(target, branchName, cutoff, requestSignal) {
   }
 }
 
-export async function checkVersionBranches(store, input, signal) {
-  const { projectId, branchName, serviceIds } = parse(inputSchema, input);
+export async function checkVersionBranches(store, input, signal, inspect = inspectRepository) {
+  const version = parse(inputSchema, input);
+  const { projectId, branchName, serviceIds } = version;
   const project = store.get("projects").data.find((item) => item.id === projectId);
   if (!project) throw new AppError("项目不存在。", 404);
   const selected = new Set(serviceIds);
@@ -135,28 +140,20 @@ export async function checkVersionBranches(store, input, signal) {
   if (services.length !== selected.size)
     throw new AppError("所选服务已变化，请重新选择。");
 
-  const repositories = new Map();
-  for (const service of services) {
-    const group = repositories.get(service.repository) ?? {
-      repository: service.repository,
-      services: [],
-    };
-    group.services.push(service.name);
-    repositories.set(service.repository, group);
-  }
-  const branchDate = releaseBranchDate(branchName);
-  const cutoff = branchDate ? Date.parse(`${branchDate}T00:00:00+08:00`) / 1000 : null;
+  validateRepositoryBranches(services, version);
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(90000)]);
-  const repositoriesToCheck = [...repositories.values()];
+  const repositoriesToCheck = versionRepositories(services, version);
   const results = [];
   for (let offset = 0; offset < repositoriesToCheck.length; offset += 3) {
     const batch = repositoriesToCheck.slice(offset, offset + 3);
     const checked = await Promise.all(
-      batch.map((target) =>
-        inspectRepository(target, branchName, cutoff, deadline),
-      ),
+      batch.map((target) => {
+        const branchDate = releaseBranchDate(target.branchName);
+        const cutoff = branchDate ? Date.parse(`${branchDate}T00:00:00+08:00`) / 1000 : null;
+        return inspect({ ...target, branchDate }, target.branchName, cutoff, deadline);
+      }),
     );
     results.push(...checked);
   }
-  return { branchName, branchDate, results };
+  return { branchName, branchDate: releaseBranchDate(branchName), results };
 }

@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "./api";
-import type { BranchMode } from "./types";
+import type { BranchMode, Release } from "./types";
 import { Badge, Button } from "./ui";
 
-type RepositoryCheck = { repository: string; services: string[] } & (
+type RepositoryCheck = {
+  repository: string;
+  services: string[];
+  branchName: string;
+  branchDate: string | null;
+} & (
   | { kind: "missing"; targetExists: boolean; masterExists: boolean }
   | { kind: "error"; message: string }
   | {
@@ -16,7 +21,7 @@ type RepositoryCheck = { repository: string; services: string[] } & (
     }
 );
 
-type BranchCheck = { branchDate: string | null; results: RepositoryCheck[] };
+type BranchCheck = { results: RepositoryCheck[] };
 type CheckState = { scope: string } & (
   | { state: "checking" }
   | { state: "result"; value: BranchCheck }
@@ -29,17 +34,16 @@ const beijingTime = new Intl.DateTimeFormat("sv-SE", {
   timeStyle: "short",
 });
 
-function RepositoryResult({
-  result,
-  hasBranchDate,
-}: {
-  result: RepositoryCheck;
-  hasBranchDate: boolean;
-}) {
+function RepositoryResult({ result }: { result: RepositoryCheck }) {
   return (
     <li className="branch-check-repository">
-      <strong>{result.services.join("、")}</strong>
+      <strong>{result.services.join("、")}</strong> · <code>{result.branchName}</code>
       <code className="branch-check-address">{result.repository}</code>
+      <small>
+        {result.branchDate
+          ? `较早提交以 ${result.branchDate} 北京时间零点为界。`
+          : "分支名中未识别到明确日期，仅显示分支状态和提交差异。"}
+      </small>
       {result.kind === "error" && (
         <div className="branch-check-status">
           <Badge tone="red">读取失败</Badge>
@@ -57,7 +61,7 @@ function RepositoryResult({
           <div className="branch-check-status">
             {!result.commonAncestors.length && <Badge tone="orange">无共同祖先</Badge>}
             {result.earlyCount > 0 && <Badge tone="orange">需核对</Badge>}
-            {hasBranchDate && !!result.commonAncestors.length && !result.earlyCount && (
+            {result.branchDate && !!result.commonAncestors.length && !result.earlyCount && (
               <Badge tone="green">未发现较早独有提交</Badge>
             )}
             <span>仅 master {result.masterOnly} 条</span>
@@ -106,47 +110,35 @@ export function BranchModeChoice({
   disabled?: boolean;
 }) {
   return (
-    <div className="branch-mode" role="radiogroup" aria-label="分支设置">
-      <label className="checkbox">
-        <input
-          type="radio"
-          name="branchMode"
-          value="shared"
-          checked={value === "shared"}
-          onChange={() => onChange("shared")}
-          disabled={disabled}
-        />
-        使用统一分支
-      </label>
-      <label className="checkbox">
-        <input
-          type="radio"
-          name="branchMode"
-          value="project"
-          checked={value === "project"}
-          onChange={() => onChange("project")}
-          disabled={disabled}
-        />
-        本项目单独设置
-      </label>
-    </div>
+    <label className="checkbox branch-sync">
+      <input
+        type="checkbox"
+        checked={value === "shared"}
+        onChange={(event) => onChange(event.target.checked ? "shared" : "project")}
+        disabled={disabled}
+      />
+      跨项目同步
+      <span>与其他工作台项目的同版本号共用统一分支</span>
+    </label>
   );
 }
 
 export default function VersionBranchField({
   projectId,
   branchName,
+  repositoryBranches,
   serviceIds,
   children,
 }: {
   projectId: string;
   branchName: string;
+  repositoryBranches?: Release["repositoryBranches"];
   serviceIds: string[];
   children: ReactNode;
 }) {
   const [check, setCheck] = useState<CheckState | null>(null);
   const request = useRef<AbortController | null>(null);
-  const scope = JSON.stringify([projectId, branchName, serviceIds]);
+  const scope = JSON.stringify({ projectId, branchName, serviceIds, repositoryBranches });
   useEffect(() => {
     setCheck(null);
     return () => request.current?.abort();
@@ -154,10 +146,12 @@ export default function VersionBranchField({
   const current = check?.scope === scope ? check : null;
   const checking = current?.state === "checking";
   const disabledReason = !branchName.trim()
-    ? "请先填写分支名。"
-    : !serviceIds.length
-      ? "请先勾选涉及服务。"
-      : undefined;
+    ? "请先填写统一分支。"
+    : repositoryBranches?.some((item) => !item.branchName.trim())
+      ? "请填写各仓库的分支名。"
+      : !serviceIds.length
+        ? "请先勾选涉及服务。"
+        : undefined;
 
   async function detect() {
     request.current?.abort();
@@ -167,7 +161,7 @@ export default function VersionBranchField({
     try {
       const value = await api<BranchCheck>("/versions/check-branch", {
         method: "POST",
-        body: JSON.stringify({ projectId, branchName, serviceIds }),
+        body: scope,
         signal: controller.signal,
       });
       if (!controller.signal.aborted) setCheck({ scope, state: "result", value });
@@ -199,17 +193,11 @@ export default function VersionBranchField({
         )}
         {current?.state === "result" && (
           <div className="branch-check-results">
-            <small>
-              {current.value.branchDate
-                ? `较早提交以 ${current.value.branchDate} 北京时间零点为界。`
-                : "分支名中未识别到明确日期，仅显示分支状态和提交差异。"}
-            </small>
             <ul>
               {current.value.results.map((result) => (
                 <RepositoryResult
                   key={result.repository}
                   result={result}
-                  hasBranchDate={!!current.value.branchDate}
                 />
               ))}
             </ul>

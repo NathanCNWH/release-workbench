@@ -78,6 +78,7 @@ import ProjectSwitcher from "./ProjectSwitcher";
 import ProjectNotes from "./ProjectNotes";
 import VersionBranchField, { BranchModeChoice } from "./VersionBranchField";
 import VersionEditDialog from "./VersionEditDialog";
+import { BranchSummary, RepositoryBranchEditor, branchDraft, selectedBranches } from "./RepositoryBranches";
 import VersionServices, { VersionServiceEditor } from "./VersionServices";
 import { useCollection, useWorkbench } from "./state";
 import { api, post } from "./api";
@@ -219,6 +220,7 @@ export default function App() {
   const [versionName, setVersionName] = useState("");
   const [versionFeature, setVersionFeature] = useState("");
   const [versionBranchMode, setVersionBranchMode] = useState<BranchMode>("shared");
+  const [versionBranches, setVersionBranches] = useState(() => branchDraft());
   const [projectBranch, setProjectBranch] = useState("");
   const [versionServiceIds, setVersionServiceIds] = useState<string[]>([]);
   useEffect(() => {
@@ -252,6 +254,9 @@ export default function App() {
         )?.branchName
       : undefined;
   const independentBranch = versionBranchMode === "project";
+  const draftBranches = dialog === "version"
+    ? selectedBranches(projectServices, versionServiceIds, versionBranches)
+    : undefined;
   const versionBranchPreview = independentBranch
     ? projectBranch.trim()
     : registeredVersionBranch ??
@@ -323,6 +328,7 @@ export default function App() {
     setVersionName(nextVersion(releases, projectId));
     setVersionFeature("");
     setVersionBranchMode("shared");
+    setVersionBranches(branchDraft());
     setProjectBranch("");
     setDialog("version");
   }
@@ -518,26 +524,7 @@ export default function App() {
                 </td>
                 {!compact && (
                   <td>
-                    {item.branchName ? (
-                      <button
-                        type="button"
-                        className="branch-name-copy"
-                        value={item.branchName}
-                        title="点击复制分支名"
-                        aria-label={`复制分支名 ${item.branchName}`}
-                        onClick={(event) =>
-                          copy(
-                            event.currentTarget.value,
-                            "当前浏览器不允许复制分支名。",
-                          )
-                        }
-                      >
-                        <code>{item.branchName}</code>
-                        <Copy size={13} aria-hidden="true" />
-                      </button>
-                    ) : (
-                      <span className="muted">未登记</span>
-                    )}
+                    <BranchSummary release={item} services={projectServices} onCopy={copy} />
                   </td>
                 )}
                 <td>
@@ -1180,10 +1167,10 @@ export default function App() {
               </span>
               <span>创建人：{release.author}</span>
               <span>{project.name}</span>
-              <span className="release-branch">
+              <div className="release-branch">
                 <GitBranch size={13} />
-                {release.branchName ? <code>{release.branchName}</code> : "分支未登记"}
-              </span>
+                <BranchSummary release={release} services={projectServices} onCopy={copy} />
+              </div>
             </div>
           </div>
           <div className="actions">
@@ -1692,13 +1679,13 @@ export default function App() {
               <VersionServiceEditor
                 key={release.id}
                 services={projectServices}
-                selected={release.serviceIds || []}
+                release={release}
                 disabled={!editable}
-                onSave={async (serviceIds) => {
+                onSave={async (serviceIds, repositoryBranches) => {
                   await workbench.update("releases", (previous) =>
                     previous.map((value) =>
                       value.id === release.id
-                        ? { ...value, serviceIds }
+                        ? { ...value, serviceIds, repositoryBranches }
                         : value,
                     ),
                   );
@@ -2322,6 +2309,7 @@ export default function App() {
                 title: text(form, "title"),
                 branchName,
                 branchMode: versionBranchMode,
+                repositoryBranches: draftBranches,
                 status: "草稿",
                 created,
                 author: "本地用户",
@@ -2376,7 +2364,13 @@ export default function App() {
                   maxLength={80}
                 />
               </Field>
-              <BranchModeChoice value={versionBranchMode} onChange={setVersionBranchMode} />
+              <BranchModeChoice
+                value={versionBranchMode}
+                onChange={(mode) => {
+                  if (mode === "project" && !projectBranch) setProjectBranch(versionBranchPreview);
+                  setVersionBranchMode(mode);
+                }}
+              />
               {!independentBranch && !registeredVersionBranch && (
                 <Field label="功能标识" required>
                   <input
@@ -2391,14 +2385,15 @@ export default function App() {
               <VersionBranchField
                 projectId={projectId}
                 branchName={versionBranchPreview}
+                repositoryBranches={draftBranches}
                 serviceIds={versionServiceIds}
               >
                 <Field
-                  label="分支名"
+                  label="统一分支"
                   required={independentBranch}
                   hint={
                     independentBranch
-                      ? "仅用于本项目的这个版本，不跟随统一分支改名。"
+                      ? "仅在当前工作台项目内使用。"
                       : registeredVersionBranch
                         ? "自动沿用同版本号的统一分支。"
                         : undefined
@@ -2448,6 +2443,13 @@ export default function App() {
                 onChange={setVersionServiceIds}
                 compact
               />
+              <RepositoryBranchEditor
+                services={projectServices}
+                serviceIds={versionServiceIds}
+                branchName={versionBranchPreview}
+                draft={versionBranches}
+                onChange={setVersionBranches}
+              />
               <Note>
                 每个版本单独维护脚本变化。复制 SQL
                 后仍需核对哪些变更确实属于本次发布。
@@ -2482,6 +2484,7 @@ export default function App() {
 
       {dialog === "version-edit" && editingVersion && (
         <VersionEditDialog
+          services={projectServices}
           release={editingVersion.release}
           registeredBranch={editingVersion.registeredBranch}
           otherProjects={editingVersion.otherProjects}

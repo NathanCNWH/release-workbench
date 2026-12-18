@@ -1,3 +1,5 @@
+import type { RepositoryBranch } from "../shared/repositories.ts";
+
 export type Page =
   | "overview"
   | "projects"
@@ -99,6 +101,7 @@ export interface Release {
   status: ReleaseStatus;
   branchName?: string;
   branchMode?: BranchMode;
+  repositoryBranches?: RepositoryBranch[];
   hidden?: boolean;
   created: string;
   author: string;

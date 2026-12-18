@@ -2,7 +2,9 @@ import { createHash } from "node:crypto";
 import { posix } from "node:path";
 import { z } from "zod";
 import { AppError } from "./store.mjs";
-import { branchMode, gitBranchName, parse } from "./validation.mjs";
+import {
+  branchMode, gitBranchName, parse, repositoryBranches, validateRepositoryBranches,
+} from "./validation.mjs";
 
 const normalize = (text) => text.replace(/\r\n/g, "\n").trim();
 const hash = (text) => createHash("sha256").update(text).digest("hex");
@@ -13,6 +15,7 @@ const versionEdit = z.object({
   title: z.string().trim().min(1).max(160),
   branchName: gitBranchName.optional(),
   branchMode: branchMode.optional(),
+  repositoryBranches: repositoryBranches.nullable().optional(),
   confirmed: z.boolean().optional(),
 });
 
@@ -56,9 +59,15 @@ export function editVersion(store, input) {
       throw new AppError("请确认同步其他项目的统一分支名。");
   }
 
+  const next = { ...target, title: edit.title, branchMode: mode, branchName };
+  if (edit.repositoryBranches === null) delete next.repositoryBranches;
+  else if (edit.repositoryBranches !== undefined) next.repositoryBranches = edit.repositoryBranches;
+  if (next.repositoryBranches) {
+    const project = store.get("projects").data.find((item) => item.id === target.projectId);
+    validateRepositoryBranches(project.services, next, target);
+  }
   const updated = data.map((item) => {
-    if (item.id === target.id)
-      return { ...item, title: edit.title, branchMode: mode, branchName };
+    if (item.id === target.id) return next;
     if (sync && item.name === target.name && item.branchMode !== "project")
       return { ...item, branchName };
     return item;

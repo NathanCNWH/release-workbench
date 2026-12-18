@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { sameSshTarget } from "./connections.mjs";
 import { AppError } from "./store.mjs";
+import { repositoryKey } from "../shared/repositories.ts";
 const text = z.string().max(2000),
   required = z.string().trim().min(1).max(160),
   id = z
@@ -63,6 +64,32 @@ export const gitBranchName = required.refine(
     ),
   "请输入合法的 Git 分支名。",
 );
+
+export const repositoryBranches = z.array(z.object({
+  repository: z.string().trim().min(1).max(2000),
+  branchName: gitBranchName,
+}).strict()).max(300);
+
+export function validateRepositoryBranches(services, version, previous) {
+  const entries = version.repositoryBranches;
+  if (!entries) return;
+  if (!version.branchName) throw new AppError("请先填写统一分支。");
+  unique(entries, (item) => repositoryKey(item.repository), "同一个仓库只能登记一个分支。");
+  const selected = new Set(version.serviceIds);
+  const addresses = new Set(services.filter((s) => selected.has(s.id)).map((s) => s.repository));
+  const active = new Set([...addresses].map(repositoryKey));
+  const prior = new Map(previous?.repositoryBranches?.map((row) => [row.repository, row.branchName]));
+  const reduced = previous?.serviceIds?.some((id) => !selected.has(id));
+  version.repositoryBranches = entries.filter((item) => {
+    if (addresses.has(item.repository)) return true;
+    // Retain an existing alias while another service still uses this repository.
+    if (prior.has(item.repository) && active.has(repositoryKey(item.repository))) return true;
+    // A changed service URL must not block unrelated versions or transfer its branch
+    // to a different repository. Dropping the service also drops its old setting.
+    if (prior.get(item.repository) === item.branchName) return !reduced;
+    throw new AppError("分支设置包含未选中的仓库，请核对涉及服务。");
+  });
+}
 
 function calendarDate(day) {
   const value = `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6)}`;
@@ -138,6 +165,7 @@ const schemas = {
         title: required,
         branchName: gitBranchName.optional(),
         branchMode: branchMode.optional(),
+        repositoryBranches: repositoryBranches.optional(),
         status: z.enum(["草稿", "就绪", "测试中", "已发布", "已归档"]),
         hidden: z.boolean().optional(),
         created: text,
@@ -436,6 +464,10 @@ export function validateCollection(store, name, input, { allowTmuxSettings = tru
         )
       )
         throw new AppError("版本涉及服务不属于当前项目或不存在");
+      if (item.repositoryBranches)
+        validateRepositoryBranches(
+          projects.find((project) => project.id === item.projectId).services, item, old,
+        );
       unique(item.scripts, (s) => s.id);
       unique(item.configs, (c) => c.id);
       if (

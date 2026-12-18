@@ -80,9 +80,21 @@ test("MCP manages all six business entities with revisions and reference protect
     assert.equal(environment.servers.length, 0);
     const version = await create(
       { ...scope, entity: "version" },
-      { name: "20261021-01", branchName: "feature/zy_20261021_资料管理" },
+      {
+        name: "20261021-01", branchName: "feature/zy_20261021_资料管理",
+        serviceIds: [service.id],
+        repositoryBranches: [{ repository: service.repository, branchName: "release/api" }],
+      },
     );
     assert.equal(version.components.length, 0);
+    assert.equal(version.repositoryBranches[0].branchName, "release/api");
+    const versionScope = { ...scope, entity: "version" };
+    const changedBranch = await update(versionScope, version.id, {
+      repositoryBranches: [{ repository: service.repository, branchName: "test" }],
+    });
+    assert.equal(changedBranch.record.repositoryBranches[0].branchName, "test");
+    const cleared = await update(versionScope, version.id, { repositoryBranches: null });
+    assert.equal(cleared.record.repositoryBranches, undefined);
     const sqlScope = { ...scope, versionId: version.id, entity: "sql" },
       configScope = { ...scope, versionId: version.id, entity: "config" };
     const sql = await create(sqlScope, {

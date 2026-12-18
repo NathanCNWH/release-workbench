@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ExternalLink, GitPullRequest, RefreshCw } from "lucide-react";
+import { ExternalLink, RefreshCw } from "lucide-react";
 import { api, post } from "./api";
 import { Badge, Button, Field, Modal } from "./ui";
 import type { Release } from "./types";
@@ -47,11 +47,10 @@ function ExistingRequest({ mr }: { mr: GitLabMergeRequest }) {
 }
 
 function RepositoryRow({
-  row, selection, sourceBranch, submitting, onChange,
+  row, selection, submitting, onChange,
 }: {
   row: GitLabPreviewRow;
   selection?: Selection;
-  sourceBranch: string;
   submitting: boolean;
   onChange: (value: Partial<Selection>) => void;
 }) {
@@ -77,6 +76,7 @@ function RepositoryRow({
           <code>{row.repository}</code>
         </div>
       </div>
+      <p className="small">源分支 <code>{row.sourceBranch}</code></p>
       {row.error ? (
         <p className="error-message" role="alert">{row.error}</p>
       ) : selection && row.members ? (
@@ -103,7 +103,7 @@ function RepositoryRow({
               </select>
             </Field>
           </div>
-          {selection.included && selection.targetBranch.trim() === sourceBranch && (
+          {selection.included && selection.targetBranch.trim() === row.sourceBranch && (
             <p className="error-message" role="alert">源分支和目标分支必须不同。</p>
           )}
           {existing && <ExistingRequest mr={existing} />}
@@ -194,6 +194,7 @@ export default function GitLabMergeDialog({
     const mr = row.existing.find((item) => item.targetBranch === targetBranch);
     return [{
       repositoryKey: row.repositoryKey,
+      sourceBranch: row.sourceBranch,
       gitLabProjectId: row.gitLabProjectId,
       apiAddress: row.apiAddress || row.defaultApiAddress,
       targetBranch,
@@ -205,7 +206,7 @@ export default function GitLabMergeDialog({
     }];
   }) ?? [];
   const ready = !!preview && selected.length > 0 && selected.every((entry) =>
-    !!entry.assigneeId && !!entry.targetBranch && entry.targetBranch !== preview.sourceBranch);
+    !!entry.assigneeId && !!entry.targetBranch && entry.targetBranch !== entry.sourceBranch);
 
   function close() {
     if (!submitting) onClose();
@@ -217,7 +218,7 @@ export default function GitLabMergeDialog({
     setError("");
     try {
       const response = await post<{ results: GitLabResult[] }>("/gitlab/merge-requests/submit", {
-        confirmed: true, projectId, versionId, selections: selected, sourceBranch: preview.sourceBranch,
+        confirmed: true, projectId, versionId, selections: selected,
       });
       setResults(response.results);
     } catch (e) {
@@ -230,12 +231,6 @@ export default function GitLabMergeDialog({
   return (
     <Modal title="创建 GitLab MR" subtitle={release.title || release.name} wide onClose={close}>
       <div className="modal-body gitlab-body">
-        {preview && (
-          <div className="inline muted small">
-            <GitPullRequest size={16} />
-            源分支 <code>{preview.sourceBranch}</code>
-          </div>
-        )}
         {reading && <p className="muted" role="status">正在读取 GitLab 仓库和成员…</p>}
         {submitting && <p className="muted" role="status">正在逐仓库提交并回读 GitLab…</p>}
         {error && <div className="error-message" role="alert">{error}</div>}
@@ -247,7 +242,7 @@ export default function GitLabMergeDialog({
                 <Badge tone={resultLabels[result.status][1]}>{resultLabels[result.status][0]}</Badge>
               </div>
               <div className="inline small">
-                <span>目标分支 <code>{result.targetBranch}</code></span>
+                <span>源分支 <code>{result.sourceBranch}</code> → 目标分支 <code>{result.targetBranch}</code></span>
                 {result.mr && <ExistingRequest mr={result.mr} />}
               </div>
               {result.message && <p className="muted small">{result.message}</p>}
@@ -258,7 +253,6 @@ export default function GitLabMergeDialog({
             key={row.repositoryKey}
             row={row}
             selection={selections[row.repositoryKey]}
-            sourceBranch={preview.sourceBranch}
             submitting={submitting}
             onChange={(value) => setSelections((previous) => ({
               ...previous, [row.repositoryKey]: { ...previous[row.repositoryKey], ...value },

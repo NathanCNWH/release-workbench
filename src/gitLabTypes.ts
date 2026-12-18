@@ -21,7 +21,7 @@ export interface GitLabMergeRequest {
   assignee: GitLabMember | null;
 }
 
-export type GitLabPreviewRow = GitLabRepository & ({
+export type GitLabPreviewRow = GitLabRepository & { sourceBranch: string } & ({
   gitLabProjectId: number;
   members: GitLabMember[];
   existing: GitLabMergeRequest[];
@@ -34,11 +34,11 @@ export type GitLabPreviewRow = GitLabRepository & ({
 });
 
 export interface GitLabPreview {
-  sourceBranch: string;
   rows: GitLabPreviewRow[];
 }
 
 export interface GitLabResult {
+  sourceBranch: string;
   repositoryKey: string;
   repository: string;
   targetBranch: string;

@@ -1,44 +1,47 @@
 import { useEffect, useState } from "react";
 import { Search } from "lucide-react";
-import type { Service } from "./types";
+import type { Release, Service } from "./types";
+import { RepositoryBranchEditor, branchDraft, selectedBranches } from "./RepositoryBranches";
 import { Badge, Button, Empty } from "./ui";
+
+const serviceScope = (release: Release) =>
+  JSON.stringify([release.serviceIds ?? [], release.branchName, release.repositoryBranches]);
 
 export function VersionServiceEditor({
   services,
-  selected,
+  release,
   onSave,
   disabled,
 }: {
   services: Service[];
-  selected: string[];
-  onSave: (ids: string[]) => Promise<void>;
+  release: Release;
+  onSave: (ids: string[], branches: Release["repositoryBranches"]) => Promise<void>;
   disabled: boolean;
 }) {
-  const [draft, setDraft] = useState(selected),
-    [base, setBase] = useState(JSON.stringify(selected)),
+  const [draft, setDraft] = useState(release.serviceIds ?? []),
+    [branches, setBranches] = useState(() => branchDraft(release.repositoryBranches)),
+    [base, setBase] = useState(release),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  const incoming = JSON.stringify(selected),
-    dirty = JSON.stringify(draft) !== base,
-    conflicting = incoming !== base && dirty;
+  const incoming = serviceScope(release),
+    saved = serviceScope(base),
+    dirty = JSON.stringify([draft, base.branchName, branches.separate ? branches.entries : null]) !== saved,
+    conflicting = incoming !== saved && dirty;
+  function loadLatest() {
+    setDraft(release.serviceIds ?? []);
+    setBranches(branchDraft(release.repositoryBranches));
+    setBase(release);
+    setError("");
+  }
   useEffect(() => {
-    if (incoming !== base && !dirty) {
-      setDraft(selected);
-      setBase(incoming);
-    }
-  }, [incoming, base, dirty, selected]);
+    if (incoming !== saved && !dirty) loadLatest();
+  }, [incoming, saved, dirty]);
   return (
     <>
       {conflicting && (
         <div className="error-message" role="alert">
-          版本服务范围已在其他窗口更新。
-          <Button
-            onClick={() => {
-              setDraft(selected);
-              setBase(incoming);
-              setError("");
-            }}
-          >
+          版本服务或分支已在其他窗口更新。
+          <Button onClick={loadLatest}>
             加载最新范围并放弃当前修改
           </Button>
         </div>
@@ -49,23 +52,42 @@ export function VersionServiceEditor({
         onChange={setDraft}
         disabled={disabled || busy}
       />
+      <div className="version-service-branch">
+        统一分支 <code>{release.branchName || "未登记，请先编辑版本"}</code>
+      </div>
+      <RepositoryBranchEditor
+        services={services}
+        serviceIds={draft}
+        branchName={release.branchName}
+        draft={branches}
+        onChange={setBranches}
+        disabled={disabled || busy || !release.branchName}
+      />
       <div className="version-service-save">
         <span className="muted small">
-          {dirty ? "有尚未保存的服务选择" : "服务范围已保存；可暂时留空"}
+          {dirty ? "有尚未保存的服务或分支修改" : "服务和分支已保存"}
         </span>
         <Button
           variant="primary"
           disabled={disabled || busy || !dirty || conflicting}
           onClick={() => {
+            const entries = selectedBranches(services, draft, branches);
+            if (entries?.some((entry) => !entry.branchName)) {
+              setError("请填写各仓库的分支名。");
+              return;
+            }
             setBusy(true);
             setError("");
-            void onSave(draft)
-              .then(() => setBase(JSON.stringify(draft)))
+            void onSave(draft, entries)
+              .then(() => {
+                setBranches(branchDraft(entries));
+                setBase({ ...release, serviceIds: draft, repositoryBranches: entries });
+              })
               .catch((e) => setError(e.message))
               .finally(() => setBusy(false));
           }}
         >
-          {busy ? "正在保存…" : "保存涉及服务"}
+          {busy ? "正在保存…" : "保存服务和分支"}
         </Button>
       </div>
       {error && (

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { AppError, gitLabSettingsCollection } from "./store.mjs";
 import { connectGitLab, gitLabApiAddress, gitLabRepository } from "./gitlab.mjs";
 import { gitBranchName, parse } from "./validation.mjs";
+import { branchOverrides } from "../shared/repositories.ts";
 
 const key = z.string().min(1).max(4000);
 const id = z.string().min(1).max(300);
@@ -16,9 +17,10 @@ const settingsInput = addressInput.extend({
 const versionInput = z.object({ projectId: id, versionId: id });
 const submitInput = versionInput.extend({
   confirmed: z.literal(true),
-  sourceBranch: gitBranchName,
+  sourceBranch: gitBranchName.optional(),
   selections: z.array(z.object({
     repositoryKey: key,
+    sourceBranch: gitBranchName.optional(),
     targetBranch: gitBranchName,
     assigneeId: userId,
     remember: z.boolean(),
@@ -189,8 +191,8 @@ async function readResult(remote, mr, status, expectedAssignee) {
   }
 }
 
-async function submitRepository(remote, version, choice) {
-  const existing = await findOpen(remote, version.branchName, choice.targetBranch);
+async function submitRepository(remote, version, choice, sourceBranch) {
+  const existing = await findOpen(remote, sourceBranch, choice.targetBranch);
   if (existing) {
     const current = mergeRequestView(existing, remote.project);
     const assigneeId = current.assignee?.id;
@@ -212,7 +214,7 @@ async function submitRepository(remote, version, choice) {
   let created;
   try {
     created = await remote.client.post(remote.mrPath, {
-      source_branch: version.branchName,
+      source_branch: sourceBranch,
       target_branch: choice.targetBranch,
       title: version.title || version.name,
       assignee_id: choice.assigneeId,
@@ -221,7 +223,7 @@ async function submitRepository(remote, version, choice) {
     if (!userId.safeParse(created?.iid).success)
       throw new AppError("创建请求已返回，MR 编号待确认。", 502);
   } catch (error) {
-    const recovered = await findOpen(remote, version.branchName, choice.targetBranch).catch(() => null);
+    const recovered = await findOpen(remote, sourceBranch, choice.targetBranch).catch(() => null);
     if (recovered) return readResult(remote, recovered, "reused", choice.assigneeId);
     if (error.status >= 500 || error.status === 408)
       return { status: "pending", message: "创建结果待确认，请重新读取 GitLab。" + failure(error) };
@@ -233,8 +235,9 @@ async function submitRepository(remote, version, choice) {
 export class MergeRequests {
   #active = new Set();
 
-  constructor(store) {
+  constructor(store, openRepository = openProject) {
     this.store = store;
+    this.openRepository = openRepository;
   }
 
   settings(projectId) {
@@ -291,12 +294,15 @@ export class MergeRequests {
       throw new AppError("请先给这个版本登记开发分支。");
     const { repositories } = projectRepositories(this.store, projectId, version.serviceIds ?? []);
     if (!repositories.size) throw new AppError("请先在版本中选择涉及服务。");
+    const overrides = branchOverrides(version.repositoryBranches);
+    for (const target of repositories.values())
+      target.sourceBranch = overrides.get(target.repositoryKey) ?? version.branchName;
     return { version, repositories };
   }
 
   async preview(raw, signal) {
     const input = parse(versionInput, raw);
-    const { version, repositories } = this.version(input);
+    const { repositories } = this.version(input);
     const rows = [];
     const targets = [...repositories.values()];
     for (let offset = 0; offset < targets.length; offset += 4) {
@@ -304,11 +310,11 @@ export class MergeRequests {
       rows.push(...await Promise.all(batch.map(async (target) => {
         const view = repositoryView(target);
         try {
-          const remote = await openProject(target, view.apiAddress || view.defaultApiAddress, signal);
+          const remote = await this.openRepository(target, view.apiAddress || view.defaultApiAddress, signal);
           const [members, requests] = await Promise.all([
             projectMembers(remote),
-            openRequests(remote, version.branchName),
-            requireBranch(remote, version.branchName, "源分支"),
+            openRequests(remote, view.sourceBranch),
+            requireBranch(remote, view.sourceBranch, "源分支"),
           ]);
           return {
             ...view,
@@ -323,23 +329,30 @@ export class MergeRequests {
       })));
       if (signal?.aborted) break;
     }
-    return { sourceBranch: version.branchName, rows };
+    const sources = new Set(rows.map((row) => row.sourceBranch));
+    return { sourceBranch: sources.size === 1 ? rows[0].sourceBranch : undefined, rows };
   }
 
   async submit(raw) {
     const input = parse(submitInput, raw);
     const { version, repositories } = this.version(input);
-    if (version.branchName !== input.sourceBranch)
-      throw new AppError("版本开发分支已变化，请重新预览。", 409);
     const selected = new Set(input.selections.map((choice) => choice.repositoryKey));
     if (selected.size !== input.selections.length || [...selected].some((key) => !repositories.has(key)))
       throw new AppError("涉及仓库已变化，请重新预览。", 409);
+    // Validate every selected source before making any remote changes.
+    for (const choice of input.selections) {
+      const expected = choice.sourceBranch ?? input.sourceBranch;
+      if (repositories.get(choice.repositoryKey).sourceBranch !== expected)
+        throw new AppError("仓库源分支已变化，请重新预览。", 409);
+      if (expected === choice.targetBranch)
+        throw new AppError("源分支和目标分支必须不同。");
+    }
     const results = [];
     for (const choice of input.selections) {
       const target = repositories.get(choice.repositoryKey);
-      const { repository, repositoryKey } = target;
-      const summary = { repository, repositoryKey, targetBranch: choice.targetBranch };
-      const task = JSON.stringify([repositoryKey, version.branchName, choice.targetBranch]);
+      const { repository, repositoryKey, sourceBranch } = target;
+      const summary = { repository, repositoryKey, sourceBranch, targetBranch: choice.targetBranch };
+      const task = JSON.stringify([repositoryKey, sourceBranch, choice.targetBranch]);
       if (this.#active.has(task)) {
         results.push({ ...summary, status: "pending", message: "此 MR 正在提交，请稍后重新读取。" });
         continue;
@@ -349,14 +362,12 @@ export class MergeRequests {
         const address = target.apiAddress || target.defaultApiAddress;
         if (address !== choice.apiAddress)
           throw new AppError("GitLab 连接已更改，请重新预览。", 409);
-        if (version.branchName === choice.targetBranch)
-          throw new AppError("源分支和目标分支必须不同。");
-        const remote = await openProject(target, address);
+        const remote = await this.openRepository(target, address);
         if (remote.project.id !== choice.gitLabProjectId)
           throw new AppError("GitLab 仓库已更改，请重新预览。", 409);
         const [members] = await Promise.all([
           projectMembers(remote),
-          requireBranch(remote, version.branchName, "源分支"),
+          requireBranch(remote, sourceBranch, "源分支"),
           requireBranch(remote, choice.targetBranch, "目标分支"),
         ]);
         const member = members.find((user) => user.id === choice.assigneeId);
@@ -367,7 +378,7 @@ export class MergeRequests {
             ? setRepositoryDefaults(settings, repositoryKey, { assignee: member })
             : settings;
         });
-        results.push({ ...summary, ...await submitRepository(remote, version, choice) });
+        results.push({ ...summary, ...await submitRepository(remote, version, choice, sourceBranch) });
       } catch (error) {
         results.push({ ...summary, status: "failed", message: failure(error) });
       } finally {

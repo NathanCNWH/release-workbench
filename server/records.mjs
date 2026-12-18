@@ -19,7 +19,7 @@ const fields = {
     "dbUser",
     "configPath",
   ],
-  version: ["name", "title", "branchName", "branchMode", "status", "author", "serviceIds"],
+  version: ["name", "title", "branchName", "branchMode", "repositoryBranches", "status", "author", "serviceIds"],
   sql: [
     "name",
     "database",
@@ -166,6 +166,8 @@ export function recordOperation(store, operation, input) {
     operation === "create"
       ? { ...defaults(entity, input, records), ...data }
       : { ...record, ...data };
+  if (entity === "version" && data.repositoryBranches === null)
+    delete value.repositoryBranches;
   const next =
     operation === "create"
       ? [...records, value]

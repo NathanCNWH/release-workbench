@@ -198,11 +198,12 @@ tool(
 const data = z
   .record(z.unknown())
   .describe(
-    "业务字段。project: name,key,description,color；service: name,kind(后端服务/前端应用),repository,defaultBranch；environment: name,key,type,servers,bindings,deployPath,backupPath,dbHost,dbPort,database,dbUser,configPath；version: name,title,branchName,branchMode(新建时可选 shared 或 project),status,author,serviceIds(可选的项目服务ID数组，记录涉及范围，不代表实际发布)；sql: name,database,order,kind,description,sql,previousSql；config: name,path,format,content,previousContent。主机和服务关联用 bindings[].serverIds；SSH 环境变量模式无需 username。不接收密码；ID 自动生成。",
+    "业务字段。project: name,key,description,color；service: name,kind(后端服务/前端应用),repository,defaultBranch；environment: name,key,type,servers,bindings,deployPath,backupPath,dbHost,dbPort,database,dbUser,configPath；version: name,title,branchName,branchMode(新建时可选 shared 或 project),repositoryBranches,status,author,serviceIds(项目服务ID数组，记录涉及范围，不代表实际发布)；sql: name,database,order,kind,description,sql,previousSql；config: name,path,format,content,previousContent。主机和服务关联用 bindings[].serverIds；SSH 环境变量模式无需 username。不接收密码；ID 自动生成。" +
+    "版本的 repositoryBranches 是可选的 [{repository,branchName}] 数组。repository 取自已选服务的仓库地址，同一仓库只填一次。传入数组将替换单独设置，未列仓库沿用统一分支，传 null 恢复全部统一，更新时省略则保留仍涉及的仓库设置。",
   );
 tool(
   "record_create",
-  "新增业务资料，先 records_list 获取当前 revision。版本默认使用统一分支（branchMode=shared），首次登记须提供 feature/zy_yyyyMMdd_{功能} 格式的 branchName，其他项目同版本号可省略并沿用统一分支。本项目单独设置时传 data.branchMode=project 和合法的 data.branchName。已有分支设置通过网页「编辑版本」修改。SQL/配置仅保存文本。完整字段见 data 说明。",
+  "新增业务资料，先 records_list 获取当前 revision。版本各仓库默认沿用 branchName，单独设置用 repositoryBranches。跨项目同步默认开启（branchMode=shared），首次登记须提供 feature/zy_yyyyMMdd_{功能} 格式的 branchName，其他项目同版本号可省略并沿用统一分支。关闭同步时传 branchMode=project 和合法的 branchName。已有统一分支通过网页「编辑版本」修改。SQL/配置仅保存文本。完整字段见 data 说明。",
   { ...scope, revision: z.number().int().nonnegative(), data },
   (args) => call("/records/create", args),
   false,
