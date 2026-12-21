@@ -747,7 +747,7 @@ export default function App() {
         <div className="summary-strip">
           <div>
             <span>项目版本</span>
-            <strong>{String(projectReleases.length).padStart(2, "0")}</strong>
+            <strong>{projectReleases.length}</strong>
             <small>
               {projectReleases.filter((item) => item.status === "草稿").length}{" "}
               个草稿待完善
@@ -755,20 +755,16 @@ export default function App() {
           </div>
           <div>
             <span>发布环境</span>
-            <strong>
-              {String(projectEnvironments.length).padStart(2, "0")}
-            </strong>
+            <strong>{projectEnvironments.length}</strong>
             <small>资源与连接独立维护</small>
           </div>
           <div>
             <span>数据库脚本</span>
             <strong>
-              {String(
-                projectReleases.reduce(
-                  (sum, item) => sum + item.scripts.length,
-                  0,
-                ),
-              ).padStart(2, "0")}
+              {projectReleases.reduce(
+                (sum, item) => sum + item.scripts.length,
+                0,
+              )}
             </strong>
             <small>随版本保存每次变化</small>
           </div>
@@ -1020,7 +1016,6 @@ export default function App() {
                 </div>
                 <h2>{item.name}</h2>
                 <code>{item.key}</code>
-                <p>{item.description}</p>
                 <div className="project-numbers">
                   <span>
                     <b>
@@ -1046,7 +1041,9 @@ export default function App() {
                 <div className="between project-bottom">
                   <span className="muted">{item.updated}更新</span>
                   <button
-                    className="text-button"
+                    type="button"
+                    className="text-button project-card-button"
+                    aria-label={`进入项目 ${item.name}`}
                     onClick={() => {
                       if (selectProject(item.id)) navigate("overview");
                     }}
